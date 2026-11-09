@@ -1,0 +1,349 @@
+using System.Globalization;
+using GroceryHelper.Core;
+using Microsoft.Data.Sqlite;
+
+namespace GroceryHelper.Data;
+
+public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
+{
+    private const int ListLimit = 30;
+
+    private readonly SqliteConnection _db;
+    private readonly object _gate = new();
+
+    public SqliteGroceryStore(string dataSource)
+    {
+        var connectionString = new SqliteConnectionStringBuilder { DataSource = dataSource }.ToString();
+        _db = new SqliteConnection(connectionString);
+        try
+        {
+            _db.Open();
+            Exec("PRAGMA journal_mode=DELETE;");
+            Exec("PRAGMA foreign_keys=ON;");
+            Migrator.Apply(_db, Migrations.Scripts, dataSource == ":memory:" ? null : dataSource);
+            SeedCategories();
+        }
+        catch
+        {
+            _db.Dispose();
+            throw;
+        }
+    }
+
+    public void Dispose() => _db.Dispose();
+
+    public IReadOnlyList<DishNameEntry> GetDishNames()
+    {
+        lock (_gate)
+        {
+            var names = new List<DishNameEntry>();
+            using var command = Cmd("SELECT dish_id, name_key FROM dish_names");
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) names.Add(new DishNameEntry(reader.GetInt64(0), reader.GetString(1)));
+            return names;
+        }
+    }
+
+    public Dish? GetDish(long id)
+    {
+        lock (_gate)
+        {
+            string name;
+            using (var command = Cmd("SELECT name FROM dishes WHERE id=@id", ("@id", id)))
+            {
+                var value = command.ExecuteScalar();
+                if (value is null) return null;
+                name = (string)value;
+            }
+
+            var ingredients = new List<Ingredient>();
+            using (var command = Cmd(
+                       "SELECT product, quantity, unit FROM ingredients WHERE dish_id=@id ORDER BY position",
+                       ("@id", id)))
+            using (var reader = command.ExecuteReader())
+            {
+                while (reader.Read())
+                {
+                    ingredients.Add(new Ingredient(
+                        reader.GetString(0),
+                        reader.IsDBNull(1) ? null : decimal.Parse(reader.GetString(1), CultureInfo.InvariantCulture),
+                        reader.IsDBNull(2) ? null : reader.GetString(2)));
+                }
+            }
+
+            return new Dish(id, name, ingredients);
+        }
+    }
+
+    public IReadOnlyList<DishSummary> ListDishes(string? search)
+    {
+        lock (_gate)
+        {
+            var all = new List<DishSummary>();
+            using (var command = Cmd("SELECT id, name FROM dishes"))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read()) all.Add(new DishSummary(reader.GetInt64(0), reader.GetString(1)));
+
+            var query = string.IsNullOrWhiteSpace(search) ? "" : TextNormalizer.Normalize(search);
+            return all
+                .Where(dish => query.Length == 0 ||
+                               TextNormalizer.Normalize(dish.Name).Contains(query, StringComparison.Ordinal))
+                .OrderBy(dish => dish.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(ListLimit)
+                .ToList();
+        }
+    }
+
+    public long SaveDish(long? id, string name, IReadOnlyList<Ingredient> ingredients)
+    {
+        lock (_gate)
+        {
+            using var transaction = _db.BeginTransaction();
+            long dishId;
+            if (id is null)
+            {
+                Exec("INSERT INTO dishes(name) VALUES(@name)", ("@name", name));
+                using var command = Cmd("SELECT last_insert_rowid()");
+                dishId = (long)command.ExecuteScalar()!;
+            }
+            else
+            {
+                dishId = id.Value;
+                Exec("UPDATE dishes SET name=@name WHERE id=@id", ("@name", name), ("@id", dishId));
+                Exec("DELETE FROM dish_names WHERE dish_id=@id AND is_primary=1", ("@id", dishId));
+                Exec("DELETE FROM ingredients WHERE dish_id=@id", ("@id", dishId));
+            }
+
+            var nameKey = TextNormalizer.Normalize(name);
+            using (var command = Cmd(
+                       """
+                       INSERT INTO dish_names(name_key, dish_id, is_primary) VALUES(@key,@dishId,1)
+                       ON CONFLICT(name_key) DO UPDATE SET is_primary=1
+                       WHERE dish_id=excluded.dish_id
+                       """,
+                       ("@key", nameKey),
+                       ("@dishId", dishId)))
+            {
+                if (command.ExecuteNonQuery() != 1)
+                    throw new InvalidOperationException($"Dish name '{name}' is already assigned to another dish.");
+            }
+
+            for (var position = 0; position < ingredients.Count; position++)
+            {
+                var ingredient = ingredients[position];
+                Exec(
+                    "INSERT INTO ingredients(dish_id, position, product, quantity, unit) VALUES(@dishId,@position,@product,@quantity,@unit)",
+                    ("@dishId", dishId),
+                    ("@position", position),
+                    ("@product", ingredient.Product),
+                    ("@quantity", ingredient.Quantity?.ToString(CultureInfo.InvariantCulture)),
+                    ("@unit", ingredient.Unit));
+            }
+
+            transaction.Commit();
+            return dishId;
+        }
+    }
+
+    public void AddSynonym(long dishId, string synonym)
+    {
+        lock (_gate)
+        {
+            var nameKey = TextNormalizer.Normalize(synonym);
+            using var command = Cmd(
+                "INSERT OR IGNORE INTO dish_names(name_key, dish_id, is_primary) VALUES(@key,@dishId,0)",
+                ("@key", nameKey),
+                ("@dishId", dishId));
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void DeleteDish(long id)
+    {
+        lock (_gate) Exec("DELETE FROM dishes WHERE id=@id", ("@id", id));
+    }
+
+    public string? GetProductCategory(string product)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd(
+                "SELECT category FROM products WHERE name_key=@key",
+                ("@key", TextNormalizer.Normalize(product)));
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetProductCategory(string product, string category)
+    {
+        lock (_gate)
+        {
+            Exec(
+                """
+                INSERT INTO products(name_key, name, category) VALUES(@key,@name,@category)
+                ON CONFLICT(name_key) DO UPDATE SET category=excluded.category
+                """,
+                ("@key", TextNormalizer.Normalize(product)),
+                ("@name", product.Trim()),
+                ("@category", category));
+        }
+    }
+
+    public IReadOnlyList<ProductInfo> ListProducts(string? search)
+    {
+        lock (_gate)
+        {
+            var all = new List<ProductInfo>();
+            using (var command = Cmd("SELECT id, name, category FROM products"))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read())
+                    all.Add(new ProductInfo(reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+
+            var query = string.IsNullOrWhiteSpace(search) ? "" : TextNormalizer.Normalize(search);
+            return all
+                .Where(product => query.Length == 0 ||
+                                 TextNormalizer.Normalize(product.Name).Contains(query, StringComparison.Ordinal))
+                .OrderBy(product => product.Name, StringComparer.OrdinalIgnoreCase)
+                .Take(ListLimit)
+                .ToList();
+        }
+    }
+
+    public ProductInfo? GetProduct(long id)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd(
+                "SELECT id, name, category FROM products WHERE id=@id",
+                ("@id", id));
+            using var reader = command.ExecuteReader();
+            return reader.Read()
+                ? new ProductInfo(reader.GetInt64(0), reader.GetString(1), reader.GetString(2))
+                : null;
+        }
+    }
+
+    public IReadOnlyList<string> GetCategoryOrder()
+    {
+        lock (_gate)
+        {
+            var categories = new List<string>();
+            using var command = Cmd("SELECT name FROM categories ORDER BY position");
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) categories.Add(reader.GetString(0));
+            return categories;
+        }
+    }
+
+    public void SetCategoryOrder(IReadOnlyList<string> order)
+    {
+        lock (_gate)
+        {
+            using var transaction = _db.BeginTransaction();
+            Exec("DELETE FROM categories");
+            for (var position = 0; position < order.Count; position++)
+                Exec(
+                    "INSERT INTO categories(position, name) VALUES(@position,@name)",
+                    ("@position", position + 1),
+                    ("@name", order[position]));
+            transaction.Commit();
+        }
+    }
+
+    public int GetPortions()
+        => int.TryParse(GetSetting("portions"), out var portions) && portions > 0 ? portions : 2;
+
+    public void SetPortions(int portions)
+        => SetSetting("portions", portions.ToString(CultureInfo.InvariantCulture));
+
+    public string? GetSetting(string key)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd("SELECT v FROM settings WHERE k=@key", ("@key", key));
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetSetting(string key, string value)
+    {
+        lock (_gate)
+        {
+            Exec(
+                "INSERT INTO settings(k, v) VALUES(@key,@value) ON CONFLICT(k) DO UPDATE SET v=excluded.v",
+                ("@key", key),
+                ("@value", value));
+        }
+    }
+
+    public bool TryMarkUpdateProcessed(long updateId)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd(
+                "INSERT OR IGNORE INTO processed_updates(update_id) VALUES(@updateId)",
+                ("@updateId", updateId));
+            return command.ExecuteNonQuery() == 1;
+        }
+    }
+
+    public string? LoadSession(long chatId)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd("SELECT json FROM sessions WHERE chat_id=@chatId", ("@chatId", chatId));
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SaveSession(long chatId, string json)
+    {
+        lock (_gate)
+        {
+            Exec(
+                "INSERT INTO sessions(chat_id, json) VALUES(@chatId,@json) ON CONFLICT(chat_id) DO UPDATE SET json=excluded.json",
+                ("@chatId", chatId),
+                ("@json", json));
+        }
+    }
+
+    public void ClearSession(long chatId)
+    {
+        lock (_gate) Exec("DELETE FROM sessions WHERE chat_id=@chatId", ("@chatId", chatId));
+    }
+
+    public void BackupTo(string path)
+    {
+        lock (_gate)
+        {
+            if (File.Exists(path)) File.Delete(path);
+            Exec("VACUUM INTO @path", ("@path", path));
+        }
+    }
+
+    private void SeedCategories()
+    {
+        lock (_gate)
+        {
+            using var command = Cmd("SELECT COUNT(*) FROM categories");
+            if ((long)command.ExecuteScalar()! > 0) return;
+        }
+
+        SetCategoryOrder(DefaultCategories.All);
+    }
+
+    private SqliteCommand Cmd(string sql, params (string Name, object? Value)[] parameters)
+    {
+        var command = _db.CreateCommand();
+        command.CommandText = sql;
+        foreach (var (name, value) in parameters)
+            command.Parameters.AddWithValue(name, value ?? DBNull.Value);
+        return command;
+    }
+
+    private void Exec(string sql, params (string Name, object? Value)[] parameters)
+    {
+        using var command = Cmd(sql, parameters);
+        command.ExecuteNonQuery();
+    }
+}

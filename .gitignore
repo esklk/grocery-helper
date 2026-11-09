@@ -1,0 +1,7 @@
+bin/
+obj/
+*.db
+data/
+appsettings.Development.json
+.vs/
+.idea/

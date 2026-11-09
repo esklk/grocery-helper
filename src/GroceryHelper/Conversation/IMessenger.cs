@@ -1,0 +1,20 @@
+namespace GroceryHelper.Conversation;
+
+public sealed record Button(string Text, string Data);
+
+public static class Buttons
+{
+    public static IReadOnlyList<IReadOnlyList<Button>> Rows(IEnumerable<Button> buttons, int perRow = 1)
+        => buttons.Chunk(perRow).Select(chunk => (IReadOnlyList<Button>)chunk.ToList()).ToList();
+}
+
+public interface IMessenger
+{
+    Task SendAsync(
+        long chatId,
+        string html,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard = null,
+        CancellationToken ct = default);
+
+    Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default);
+}

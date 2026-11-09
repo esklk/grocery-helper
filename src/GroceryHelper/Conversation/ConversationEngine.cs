@@ -1,0 +1,323 @@
+using System.Net;
+using GroceryHelper.Core;
+using GroceryHelper.Data;
+using GroceryHelper.Llm;
+
+namespace GroceryHelper.Conversation;
+
+public sealed class ConversationEngine
+{
+    private readonly IGroceryStore _store;
+    private readonly IMessenger _messenger;
+    private readonly ILlmClient _llm;
+
+    public ConversationEngine(IGroceryStore store, IMessenger messenger, ILlmClient llm)
+    {
+        _store = store;
+        _messenger = messenger;
+        _llm = llm;
+    }
+
+    public async Task OnTextAsync(long chatId, string text, CancellationToken ct = default)
+    {
+        var session = SessionStorage.Load(_store, chatId);
+        switch (session.Phase)
+        {
+            case Phase.Idle:
+                await StartPlanAsync(chatId, text, ct);
+                break;
+            case Phase.AwaitingIngredients:
+                await HandleIngredientsAsync(chatId, session, text, ct);
+                break;
+            case Phase.EditingDish:
+                await HandleEditAsync(chatId, session, text, ct);
+                break;
+            default:
+                await Send(chatId, "Выберите вариант кнопкой выше или отправьте /cancel.", null, ct);
+                break;
+        }
+    }
+
+    public async Task OnButtonAsync(long chatId, string data, CancellationToken ct = default)
+    {
+        var session = SessionStorage.Load(_store, chatId);
+
+        if (data.StartsWith("m:", StringComparison.Ordinal) && session.Phase == Phase.ConfirmingMatch)
+            await HandleMatchAsync(chatId, session, data[2..], ct);
+        else if (data == "skip" && session.Phase == Phase.AwaitingIngredients)
+            await HandleSkipAsync(chatId, session, ct);
+        else if (data.StartsWith("c:", StringComparison.Ordinal) &&
+                 session.Phase is Phase.AwaitingCategory or Phase.ChoosingProductCategory)
+            await HandleCategoryAsync(chatId, session, data[2..], ct);
+        else
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+    }
+
+    private async Task StartPlanAsync(long chatId, string text, CancellationToken ct)
+    {
+        var parsed = ListParser.Parse(text);
+        if (parsed.Count == 0)
+        {
+            await Send(
+                chatId,
+                "Не нашёл блюд в сообщении. Пришлите список вида: «1. Паэлья с курицей х3».",
+                null,
+                ct);
+            return;
+        }
+
+        var names = _store.GetDishNames();
+        var known = parsed.Count(line => DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
+        var session = new Session
+        {
+            Lines = parsed.Select(line => new PlannedLine { Name = line.Name, Meals = line.Meals }).ToList()
+        };
+
+        await Send(
+            chatId,
+            $"Распознано блюд: {parsed.Count}. В базе: {known}, нужно уточнить: {parsed.Count - known}.",
+            null,
+            ct);
+        await AdvanceAsync(chatId, session, ct);
+    }
+
+    private async Task AdvanceAsync(long chatId, Session session, CancellationToken ct)
+    {
+        while (session.Cursor < session.Lines.Count)
+        {
+            var line = session.Lines[session.Cursor];
+            if (line.DishId is null)
+            {
+                var match = DishMatcher.Match(line.Name, _store.GetDishNames());
+                if (match.Kind == MatchKind.Exact)
+                {
+                    line.DishId = match.Candidates[0].DishId;
+                }
+                else if (match.Kind == MatchKind.Suggest)
+                {
+                    await AskMatchAsync(chatId, session, line, match, ct);
+                    return;
+                }
+                else
+                {
+                    await BeginNewDishAsync(chatId, session, line, ct);
+                    return;
+                }
+            }
+
+            session.Cursor++;
+        }
+
+        await FinishAsync(chatId, session, ct);
+    }
+
+    private async Task AskMatchAsync(
+        long chatId,
+        Session session,
+        PlannedLine line,
+        MatchResult match,
+        CancellationToken ct)
+    {
+        session.Phase = Phase.ConfirmingMatch;
+        session.Candidates = match.Candidates.Select(candidate => candidate.DishId).ToList();
+        SessionStorage.Save(_store, chatId, session);
+
+        var buttons = new List<Button>();
+        foreach (var candidate in match.Candidates)
+        {
+            var dish = _store.GetDish(candidate.DishId);
+            if (dish is not null) buttons.Add(new Button(dish.Name, $"m:{candidate.DishId}"));
+        }
+
+        buttons.Add(new Button("➕ Новое блюдо", "m:new"));
+        await Send(
+            chatId,
+            $"Не нашёл точного совпадения для <b>{Esc(line.Name)}</b>. Это одно из этих блюд?",
+            Buttons.Rows(buttons),
+            ct);
+    }
+
+    private async Task HandleMatchAsync(long chatId, Session session, string arg, CancellationToken ct)
+    {
+        var line = session.Lines[session.Cursor];
+        if (arg == "new")
+        {
+            await BeginNewDishAsync(chatId, session, line, ct);
+            return;
+        }
+
+        if (!long.TryParse(arg, out var id) || !session.Candidates.Contains(id))
+        {
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+            return;
+        }
+
+        _store.AddSynonym(id, line.Name);
+        line.DishId = id;
+        session.Phase = Phase.Idle;
+        session.Candidates.Clear();
+        await AdvanceAsync(chatId, session, ct);
+    }
+
+    private async Task BeginNewDishAsync(long chatId, Session session, PlannedLine line, CancellationToken ct)
+    {
+        session.Phase = Phase.AwaitingIngredients;
+        session.Candidates.Clear();
+        SessionStorage.Save(_store, chatId, session);
+
+        var draft = await _llm.SuggestIngredientsAsync(line.Name, ct);
+        var text =
+            $"Новое блюдо: <b>{Esc(line.Name)}</b>.\n" +
+            "Количества указывайте на одного человека (на 1 порцию): штуки («Куриные ножки 4») или с единицей («Мука 100 г», «Молоко 0,2 л»). Если количество неважно, не пишите его.\n" +
+            "Отправьте продукты, по одному в строке, например:\n<pre>Куриные ножки 4\nЧеснок</pre>\n";
+        text += draft is null
+            ? "Подсказка недоступна, введите продукты сами."
+            : $"Черновик — поправьте и отправьте:\n<pre>{Esc(draft)}</pre>";
+
+        await Send(
+            chatId,
+            text,
+            Buttons.Rows(new[] { new Button("Пропустить блюдо", "skip") }),
+            ct);
+    }
+
+    private async Task HandleIngredientsAsync(long chatId, Session session, string text, CancellationToken ct)
+    {
+        var ingredients = IngredientTextParser.Parse(text);
+        if (ingredients.Count == 0)
+        {
+            await Send(chatId, "Не увидел ни одного продукта. Отправьте их по одному в строке.", null, ct);
+            return;
+        }
+
+        var line = session.Lines[session.Cursor];
+        line.DishId = _store.SaveDish(null, line.Name, ingredients);
+        session.Phase = Phase.Idle;
+        session.PendingProducts = UnknownProducts(ingredients);
+        await AfterCategoriesAsync(chatId, session, ct);
+    }
+
+    private async Task HandleSkipAsync(long chatId, Session session, CancellationToken ct)
+    {
+        session.Lines.RemoveAt(session.Cursor);
+        session.Phase = Phase.Idle;
+        await AdvanceAsync(chatId, session, ct);
+    }
+
+    private List<string> UnknownProducts(IEnumerable<Ingredient> ingredients)
+        => ingredients
+            .Select(ingredient => ingredient.Product)
+            .Where(product => _store.GetProductCategory(product) is null)
+            .GroupBy(TextNormalizer.Normalize)
+            .Select(group => group.First())
+            .ToList();
+
+    private async Task AfterCategoriesAsync(long chatId, Session session, CancellationToken ct)
+    {
+        if (session.PendingProducts.Count > 0)
+            await AskNextCategoryAsync(chatId, session, ct);
+        else if (session.Lines.Count == 0)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Сохранено.", null, ct);
+        }
+        else
+            await AdvanceAsync(chatId, session, ct);
+    }
+
+    private async Task AskNextCategoryAsync(long chatId, Session session, CancellationToken ct)
+    {
+        var product = session.PendingProducts[0];
+        var order = _store.GetCategoryOrder();
+        var suggested = await _llm.SuggestCategoryAsync(product, order, ct);
+
+        session.Phase = Phase.AwaitingCategory;
+        SessionStorage.Save(_store, chatId, session);
+
+        var buttons = order
+            .Select((name, index) => (name, index))
+            .OrderBy(category => category.name == suggested ? 0 : 1)
+            .Select(category => new Button(
+                category.name == suggested ? $"⭐ {category.name}" : category.name,
+                $"c:{category.index}"));
+
+        await Send(chatId, $"В какой категории продукт <b>{Esc(product)}</b>?", Buttons.Rows(buttons, 2), ct);
+    }
+
+    private async Task HandleCategoryAsync(long chatId, Session session, string arg, CancellationToken ct)
+    {
+        var order = _store.GetCategoryOrder();
+        if (!int.TryParse(arg, out var index) || index < 0 || index >= order.Count)
+        {
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+            return;
+        }
+
+        var category = order[index];
+        if (session.Phase == Phase.ChoosingProductCategory)
+        {
+            var product = session.ProductForCategory!;
+            _store.SetProductCategory(product, category);
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, $"Категория продукта <b>{Esc(product)}</b>: {Esc(category)}.", null, ct);
+            return;
+        }
+
+        _store.SetProductCategory(session.PendingProducts[0], category);
+        session.PendingProducts.RemoveAt(0);
+        session.Phase = Phase.Idle;
+        await AfterCategoriesAsync(chatId, session, ct);
+    }
+
+    private async Task HandleEditAsync(long chatId, Session session, string text, CancellationToken ct)
+    {
+        var ingredients = IngredientTextParser.Parse(text);
+        if (ingredients.Count == 0)
+        {
+            await Send(chatId, "Не увидел ни одного продукта. Отправьте новый список целиком или /cancel.", null, ct);
+            return;
+        }
+
+        var dish = session.EditDishId is { } id ? _store.GetDish(id) : null;
+        if (dish is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        _store.SaveDish(dish.Id, dish.Name, ingredients);
+        session.Phase = Phase.Idle;
+        session.EditDishId = null;
+        session.PendingProducts = UnknownProducts(ingredients);
+        await AfterCategoriesAsync(chatId, session, ct);
+    }
+
+    private async Task FinishAsync(long chatId, Session session, CancellationToken ct)
+    {
+        var plan = new List<PlannedDish>();
+        foreach (var line in session.Lines)
+        {
+            if (line.DishId is { } id && _store.GetDish(id) is { } dish)
+                plan.Add(new PlannedDish(dish, line.Meals));
+        }
+
+        SessionStorage.Clear(_store, chatId);
+        var shoppingList = ShoppingListBuilder.Build(
+            plan,
+            _store.GetPortions(),
+            _store.GetCategoryOrder(),
+            _store.GetProductCategory);
+        foreach (var message in ShoppingListFormatter.Format(shoppingList))
+            await Send(chatId, message, null, ct);
+    }
+
+    private Task Send(
+        long chatId,
+        string html,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard,
+        CancellationToken ct)
+        => _messenger.SendAsync(chatId, html, keyboard, ct);
+
+    private static string Esc(string value) => WebUtility.HtmlEncode(value);
+}

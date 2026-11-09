@@ -13,18 +13,15 @@ public sealed class BackupService : BackgroundService
 
     private readonly IGroceryStore _store;
     private readonly BackupRunner _runner;
-    private readonly AllowList _allow;
     private readonly ILogger<BackupService> _log;
 
     public BackupService(
         IGroceryStore store,
         BackupRunner runner,
-        AllowList allow,
         ILogger<BackupService> log)
     {
         _store = store;
         _runner = runner;
-        _allow = allow;
         _log = log;
     }
 
@@ -65,7 +62,7 @@ public sealed class BackupService : BackgroundService
 
         if (now - last < Interval) return;
 
-        foreach (var id in _allow.Ids)
+        foreach (var id in _store.GetAuthorizedUsers())
         {
             try
             {

@@ -147,6 +147,26 @@ public class SqliteGroceryStoreTests
     }
 
     [Fact]
+    public void Pin_enrollment_persists_failures_and_authorized_users()
+    {
+        using var store = Create();
+        store.BeginEnrollment(100);
+
+        Assert.True(store.IsEnrollmentPending(100));
+        Assert.Equal(1, store.RecordEnrollmentFailure(100));
+        Assert.Equal(2, store.RecordEnrollmentFailure(100));
+        Assert.Equal(3, store.RecordEnrollmentFailure(100));
+        Assert.True(store.IsEnrollmentBlocked(100));
+        Assert.False(store.IsEnrollmentPending(100));
+
+        store.BeginEnrollment(101);
+        store.RegisterUser(101);
+        Assert.True(store.IsUserAuthorized(101));
+        Assert.Equal(new[] { 101L }, store.GetAuthorizedUsers());
+        Assert.False(store.IsEnrollmentPending(101));
+    }
+
+    [Fact]
     public void Session_save_load_clear()
     {
         using var store = Create();

@@ -21,6 +21,13 @@ public interface IGroceryStore
     string? GetSetting(string key);
     void SetSetting(string key, string value);
     bool TryMarkUpdateProcessed(long updateId);
+    bool IsUserAuthorized(long userId);
+    IReadOnlyList<long> GetAuthorizedUsers();
+    bool IsEnrollmentBlocked(long userId);
+    bool IsEnrollmentPending(long userId);
+    void BeginEnrollment(long userId);
+    int RecordEnrollmentFailure(long userId);
+    void RegisterUser(long userId);
     string? LoadSession(long chatId);
     void SaveSession(long chatId, string json);
     void ClearSession(long chatId);

@@ -287,6 +287,92 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         }
     }
 
+    public bool IsUserAuthorized(long userId)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd(
+                "SELECT EXISTS(SELECT 1 FROM authorized_users WHERE user_id=@userId)",
+                ("@userId", userId));
+            return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        }
+    }
+
+    public IReadOnlyList<long> GetAuthorizedUsers()
+    {
+        lock (_gate)
+        {
+            var userIds = new List<long>();
+            using var command = Cmd("SELECT user_id FROM authorized_users ORDER BY user_id");
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) userIds.Add(reader.GetInt64(0));
+            return userIds;
+        }
+    }
+
+    public bool IsEnrollmentBlocked(long userId)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd(
+                "SELECT EXISTS(SELECT 1 FROM pin_enrollments WHERE user_id=@userId AND blocked=1)",
+                ("@userId", userId));
+            return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        }
+    }
+
+    public bool IsEnrollmentPending(long userId)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd(
+                "SELECT EXISTS(SELECT 1 FROM pin_enrollments WHERE user_id=@userId AND blocked=0)",
+                ("@userId", userId));
+            return Convert.ToInt64(command.ExecuteScalar(), CultureInfo.InvariantCulture) != 0;
+        }
+    }
+
+    public void BeginEnrollment(long userId)
+    {
+        lock (_gate)
+        {
+            Exec(
+                "INSERT OR IGNORE INTO pin_enrollments(user_id) VALUES(@userId)",
+                ("@userId", userId));
+        }
+    }
+
+    public int RecordEnrollmentFailure(long userId)
+    {
+        lock (_gate)
+        {
+            Exec(
+                """
+                UPDATE pin_enrollments
+                SET failed_attempts=failed_attempts+1,
+                    blocked=CASE WHEN failed_attempts+1 >= 3 THEN 1 ELSE blocked END
+                WHERE user_id=@userId AND blocked=0
+                """,
+                ("@userId", userId));
+            using var command = Cmd(
+                "SELECT failed_attempts FROM pin_enrollments WHERE user_id=@userId",
+                ("@userId", userId));
+            var value = command.ExecuteScalar();
+            return value is null ? 0 : Convert.ToInt32(value, CultureInfo.InvariantCulture);
+        }
+    }
+
+    public void RegisterUser(long userId)
+    {
+        lock (_gate)
+        {
+            using var transaction = _db.BeginTransaction();
+            Exec("INSERT OR IGNORE INTO authorized_users(user_id) VALUES(@userId)", ("@userId", userId));
+            Exec("DELETE FROM pin_enrollments WHERE user_id=@userId", ("@userId", userId));
+            transaction.Commit();
+        }
+    }
+
     public string? LoadSession(long chatId)
     {
         lock (_gate)

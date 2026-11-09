@@ -29,6 +29,15 @@ public static class Migrations
         CREATE TABLE processed_updates(update_id INTEGER PRIMARY KEY);
         CREATE TABLE sessions(chat_id INTEGER PRIMARY KEY, json TEXT NOT NULL);
         """,
+        """
+        CREATE TABLE authorized_users(
+            user_id INTEGER PRIMARY KEY,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE pin_enrollments(
+            user_id INTEGER PRIMARY KEY,
+            failed_attempts INTEGER NOT NULL DEFAULT 0,
+            blocked INTEGER NOT NULL DEFAULT 0);
+        """,
     };
 }
 

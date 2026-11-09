@@ -6,18 +6,23 @@ Telegram-бот: пришлите список блюд на неделю и п�
 ## Настройка
 
 1. Создайте бота у `@BotFather` и получите токен.
-2. Узнайте Telegram ID каждого пользователя, которому разрешён доступ.
-3. Бот отвечает только пользователям из белого списка. Для работы в группе отключите
-   режим приватности у BotFather (`/setprivacy` → Disable), иначе бот не увидит обычные сообщения.
-4. Недельная копия базы отправляется разрешённым пользователям в личные сообщения. Каждый из них
-   должен хотя бы один раз открыть личный чат с ботом и отправить `/start`.
+2. Задайте общий PIN через `Telegram__EnrollmentPin` и передайте его пользователям безопасным
+   способом. Не отправляйте PIN в групповой чат.
+3. Новый пользователь подключается в личном чате: отправляет `/start`, затем вводит общий PIN.
+   После успешного ввода бот сохраняет его Telegram ID в SQLite. Три неверные попытки приводят
+   к постоянной блокировке этого ID; для разблокировки владелец должен удалить запись блокировки
+   из таблицы `pin_enrollments` в SQLite.
+4. Для работы бота в группе отключите режим приватности у BotFather (`/setprivacy` → Disable),
+   иначе бот не увидит обычные сообщения.
+5. Недельная копия базы отправляется подключённым пользователям в личные сообщения. Каждый из
+   них должен хотя бы один раз открыть личный чат с ботом и отправить `/start`.
 
 ## Переменные окружения
 
 | Переменная | Назначение |
 |---|---|
 | `Telegram__Token` | Токен бота (обязательно) |
-| `Telegram__AllowedUserIds__0`, `Telegram__AllowedUserIds__1` | Telegram ID разрешённых пользователей |
+| `Telegram__EnrollmentPin` | Общий PIN для самостоятельного подключения в личном чате (обязательно) |
 | `Database__Path` | Путь к файлу SQLite (в Docker по умолчанию `/data/grocery.db`) |
 | `Llm__Url` | Полный URL chat-completions; пустое значение отключает LLM |
 | `Llm__ApiKey` | Ключ API |
@@ -31,15 +36,14 @@ LLM необязательна: без неё бот работает, но дл
 
 ```bash
 export Telegram__Token='ваш-токен'
-export Telegram__AllowedUserIds__0='ваш-telegram-id'
-export Telegram__AllowedUserIds__1='telegram-id-второго-пользователя'
+export Telegram__EnrollmentPin='ваш-общий-pin'
 dotnet run --project src/GroceryHelper
 ```
 
 Для одноразового запуска переменные можно задать перед командой:
 
 ```bash
-Telegram__Token='ваш-токен' Telegram__AllowedUserIds__0='ваш-telegram-id' \
+Telegram__Token='ваш-токен' Telegram__EnrollmentPin='ваш-общий-pin' \
   dotnet run --project src/GroceryHelper
 ```
 
@@ -49,8 +53,7 @@ Telegram__Token='ваш-токен' Telegram__AllowedUserIds__0='ваш-telegram
 docker build -t grocery-helper .
 docker run -d --name grocery-helper --restart unless-stopped \
   -e Telegram__Token='ваш-токен' \
-  -e Telegram__AllowedUserIds__0='ваш-telegram-id' \
-  -e Telegram__AllowedUserIds__1='telegram-id-второго-пользователя' \
+  -e Telegram__EnrollmentPin='ваш-общий-pin' \
   -v grocery-data:/data grocery-helper
 ```
 
@@ -72,7 +75,7 @@ az webapp create -g grocery-rg -p grocery-plan -n <appname> \
   --container-image-name <acrname>.azurecr.io/grocery-helper:latest
 az webapp config appsettings set -g grocery-rg -n <appname> --settings \
   WEBSITES_ENABLE_APP_SERVICE_STORAGE=true Database__Path=/home/grocery.db \
-  Telegram__Token='<ваш-токен>' Telegram__AllowedUserIds__0='<ваш-telegram-id>'
+  Telegram__Token='<ваш-токен>' Telegram__EnrollmentPin='<ваш-общий-pin>'
 ```
 
 Перед использованием проверьте, что приложение пишет в `/home/grocery.db` и база сохраняется

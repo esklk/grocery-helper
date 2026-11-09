@@ -11,32 +11,35 @@ namespace GroceryHelper.Telegram;
 public sealed class BotService : BackgroundService
 {
     private readonly ITelegramBotClient _bot;
-    private readonly AllowList _allow;
     private readonly IGroceryStore _store;
     private readonly BotController _controller;
     private readonly IMessenger _messenger;
+    private readonly PinEnrollmentHandler _enrollment;
+    private readonly TelegramOptions _options;
     private readonly ILogger<BotService> _log;
 
     public BotService(
         ITelegramBotClient bot,
-        AllowList allow,
         IGroceryStore store,
         BotController controller,
         IMessenger messenger,
+        PinEnrollmentHandler enrollment,
+        TelegramOptions options,
         ILogger<BotService> log)
     {
         _bot = bot;
-        _allow = allow;
         _store = store;
         _controller = controller;
         _messenger = messenger;
+        _enrollment = enrollment;
+        _options = options;
         _log = log;
     }
 
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
-        if (_allow.Ids.Count == 0)
-            _log.LogWarning("Telegram:AllowedUserIds is empty: the bot will ignore everyone.");
+        if (string.IsNullOrWhiteSpace(_options.EnrollmentPin))
+            _log.LogWarning("Telegram PIN enrollment is disabled; no users can enroll.");
 
         var offset = 0;
         while (!ct.IsCancellationRequested)
@@ -79,12 +82,14 @@ public sealed class BotService : BackgroundService
         long chatId;
         string? text = null;
         string? data = null;
+        var isPrivate = false;
 
         if (update.Message?.Text is { } messageText)
         {
             userId = update.Message.From?.Id;
             chatId = update.Message.Chat.Id;
             text = messageText;
+            isPrivate = update.Message.Chat.Type == ChatType.Private;
         }
         else if (update.CallbackQuery is { } callback)
         {
@@ -97,11 +102,17 @@ public sealed class BotService : BackgroundService
             return;
         }
 
-        if (!_allow.IsAllowed(userId)) return;
         if (!_store.TryMarkUpdateProcessed(update.Id)) return;
 
         try
         {
+            if (userId is not { } id || !_store.IsUserAuthorized(id))
+            {
+                if (text is not null && userId is { } unregisteredId)
+                    await _enrollment.HandleTextAsync(chatId, unregisteredId, text, isPrivate, ct);
+                return;
+            }
+
             if (update.CallbackQuery is { } query)
                 await _bot.AnswerCallbackQuery(query.Id, cancellationToken: ct);
 

@@ -1,18 +1,18 @@
-# Grocery Bot Implementation Plan
+# Grocery Helper Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Telegram-бот, который принимает недельный список блюд, ищет их в базе «блюдо → продукты» и присылает список покупок, отсортированный по порядку обхода магазина.
 
-**Architecture:** Один .NET 8 Worker-процесс. Чистая логика (разбор списка, сопоставление блюд, расчёт, форматирование) лежит в `Core/` без зависимостей от сети. Данные в SQLite (`Data/`), LLM и Telegram скрыты за интерфейсами (`Llm/`, `Conversation/IMessenger`). Бот работает через long polling (`GetUpdates`), состояние диалога хранится в SQLite. Контейнеризуется Docker-ом.
+**Architecture:** Один .NET 10 Worker-процесс. Чистая логика (разбор списка, сопоставление блюд, расчёт, форматирование) лежит в `Core/` без зависимостей от сети. Данные в SQLite (`Data/`), LLM и Telegram скрыты за интерфейсами (`Llm/`, `Conversation/IMessenger`). Бот работает через long polling (`GetUpdates`), состояние диалога хранится в SQLite. Контейнеризуется Docker-ом.
 
-**Tech Stack:** .NET 8, C#, Microsoft.Data.Sqlite (чистый SQL, без ORM), Telegram.Bot, xUnit, Docker.
+**Tech Stack:** .NET 10, C#, Microsoft.Data.Sqlite (чистый SQL, без ORM), Telegram.Bot, xUnit, Docker.
 
-**Spec:** `docs/superpowers/specs/2026-11-09-grocery-bot-design.md`
+**Spec:** `docs/superpowers/specs/2026-11-09-grocery-helper-design.md`
 
 ## Global Constraints
 
-- Целевой фреймворк `net8.0`; на машине стоят SDK 8, 9 и 10 (Docker локально не установлен).
+- Целевой фреймворк `net10.0` (LTS); на машине установлен SDK 10 (Docker локально не установлен).
 - Итог по продукту = количество в рецепте (на 1 порцию) × приёмы пищи («х N») × порции на приём (по умолчанию 2).
 - Количество у ингредиента необязательное. Единицы измерения в v1 **не хранятся**: количество — просто число (единицу при желании пишут в название продукта). Это сознательное отступление от строки «единица измерения» в спеке (YAGNI); спека правится в Task 1.
 - «/» в строке списка блюд разделяет отдельные блюда; множитель «х N» в конце строки относится ко всем частям.
@@ -43,10 +43,10 @@
 ## File Structure
 
 ```
-GroceryBot.sln
+GroceryHelper.sln
 .gitignore  .dockerignore  Dockerfile  README.md
-src/GroceryBot/
-  GroceryBot.csproj
+src/GroceryHelper/
+  GroceryHelper.csproj
   Program.cs                      хост, DI, конфигурация
   appsettings.json
   Core/
@@ -59,8 +59,8 @@ src/GroceryBot/
     ShoppingListFormatter.cs      Telegram-HTML, деление на сообщения
   Data/
     DefaultCategories.cs
-    IBotStore.cs
-    SqliteBotStore.cs
+    IGroceryStore.cs
+    SqliteGroceryStore.cs
   Llm/
     ILlmClient.cs                 + NullLlmClient
     LlmOptions.cs
@@ -78,7 +78,7 @@ src/GroceryBot/
     TelegramMessenger.cs
     BotService.cs                 long polling
     BackupService.cs              еженедельная копия
-tests/GroceryBot.Tests/
+tests/GroceryHelper.Tests/
   Support/Fakes.cs
   Core/*Tests.cs  Data/*Tests.cs  Llm/*Tests.cs  Conversation/*Tests.cs
 ```
@@ -88,33 +88,33 @@ tests/GroceryBot.Tests/
 ### Task 1: Каркас решения, модели, нормализация
 
 **Files:**
-- Create: `GroceryBot.sln`, `.gitignore`, `src/GroceryBot/GroceryBot.csproj`, `src/GroceryBot/Program.cs`, `src/GroceryBot/Core/Models.cs`, `src/GroceryBot/Core/TextNormalizer.cs`, `tests/GroceryBot.Tests/Core/TextNormalizerTests.cs`
-- Modify: `docs/superpowers/specs/2026-11-09-grocery-bot-design.md` (строка про единицу измерения)
+- Create: `GroceryHelper.sln`, `.gitignore`, `src/GroceryHelper/GroceryHelper.csproj`, `src/GroceryHelper/Program.cs`, `src/GroceryHelper/Core/Models.cs`, `src/GroceryHelper/Core/TextNormalizer.cs`, `tests/GroceryHelper.Tests/Core/TextNormalizerTests.cs`
+- Modify: `docs/superpowers/specs/2026-11-09-grocery-helper-design.md` (строка про единицу измерения)
 
 **Interfaces:**
-- Produces: `TextNormalizer.Normalize(string) : string`; записи `ParsedLine(string Name,int Meals)`, `Ingredient(string Product,decimal? Quantity)`, `Dish(long Id,string Name,IReadOnlyList<Ingredient> Ingredients)`, `DishSummary(long Id,string Name)`, `DishNameEntry(long DishId,string NameKey)`, `PlannedDish(Dish Dish,int Meals)`, `ProductInfo(long Id,string Name,string Category)` в `GroceryBot.Core`.
+- Produces: `TextNormalizer.Normalize(string) : string`; записи `ParsedLine(string Name,int Meals)`, `Ingredient(string Product,decimal? Quantity)`, `Dish(long Id,string Name,IReadOnlyList<Ingredient> Ingredients)`, `DishSummary(long Id,string Name)`, `DishNameEntry(long DishId,string NameKey)`, `PlannedDish(Dish Dish,int Meals)`, `ProductInfo(long Id,string Name,string Category)` в `GroceryHelper.Core`.
 
 - [ ] **Step 1: Создать каркас**
 
 ```bash
-cd /Users/Yauheni_Sakaliuk/repos/grocery-bot
-dotnet new sln -n GroceryBot
-dotnet new worker -n GroceryBot -o src/GroceryBot -f net8.0
-dotnet new xunit -n GroceryBot.Tests -o tests/GroceryBot.Tests -f net8.0
-rm -f src/GroceryBot/Worker.cs tests/GroceryBot.Tests/UnitTest1.cs
-dotnet sln add src/GroceryBot tests/GroceryBot.Tests
-dotnet add tests/GroceryBot.Tests reference src/GroceryBot
-dotnet add src/GroceryBot package Microsoft.Data.Sqlite --version 8.*
-dotnet add src/GroceryBot package Telegram.Bot
-mkdir -p src/GroceryBot/{Core,Data,Llm,Conversation,Telegram} tests/GroceryBot.Tests/{Support,Core,Data,Llm,Conversation}
+cd /Users/Yauheni_Sakaliuk/repos/grocery-helper
+dotnet new sln -n GroceryHelper
+dotnet new worker -n GroceryHelper -o src/GroceryHelper -f net10.0
+dotnet new xunit -n GroceryHelper.Tests -o tests/GroceryHelper.Tests -f net10.0
+rm -f src/GroceryHelper/Worker.cs tests/GroceryHelper.Tests/UnitTest1.cs
+dotnet sln add src/GroceryHelper tests/GroceryHelper.Tests
+dotnet add tests/GroceryHelper.Tests reference src/GroceryHelper
+dotnet add src/GroceryHelper package Microsoft.Data.Sqlite --version 10.*
+dotnet add src/GroceryHelper package Telegram.Bot
+mkdir -p src/GroceryHelper/{Core,Data,Llm,Conversation,Telegram} tests/GroceryHelper.Tests/{Support,Core,Data,Llm,Conversation}
 ```
 
-- [ ] **Step 2: Заменить `src/GroceryBot/Program.cs` заглушкой и создать `.gitignore`**
+- [ ] **Step 2: Заменить `src/GroceryHelper/Program.cs` заглушкой и создать `.gitignore`**
 
-`src/GroceryBot/Program.cs`:
+`src/GroceryHelper/Program.cs`:
 
 ```csharp
-Console.WriteLine("GroceryBot");
+Console.WriteLine("GroceryHelper");
 ```
 
 `.gitignore`:
@@ -129,10 +129,10 @@ appsettings.Development.json
 .idea/
 ```
 
-- [ ] **Step 3: Создать `src/GroceryBot/Core/Models.cs`**
+- [ ] **Step 3: Создать `src/GroceryHelper/Core/Models.cs`**
 
 ```csharp
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public sealed record ParsedLine(string Name, int Meals);
 
@@ -151,12 +151,12 @@ public sealed record PlannedDish(Dish Dish, int Meals);
 public sealed record ProductInfo(long Id, string Name, string Category);
 ```
 
-- [ ] **Step 4: Написать падающий тест `tests/GroceryBot.Tests/Core/TextNormalizerTests.cs`**
+- [ ] **Step 4: Написать падающий тест `tests/GroceryHelper.Tests/Core/TextNormalizerTests.cs`**
 
 ```csharp
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Tests.Core;
+namespace GroceryHelper.Tests.Core;
 
 public class TextNormalizerTests
 {
@@ -186,12 +186,12 @@ public class TextNormalizerTests
 Run: `dotnet test --filter "FullyQualifiedName~TextNormalizerTests"`
 Expected: ошибка компиляции — `TextNormalizer` не существует.
 
-- [ ] **Step 6: Реализовать `src/GroceryBot/Core/TextNormalizer.cs`**
+- [ ] **Step 6: Реализовать `src/GroceryHelper/Core/TextNormalizer.cs`**
 
 ```csharp
 using System.Text;
 
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public static class TextNormalizer
 {
@@ -225,7 +225,7 @@ Expected: 4 passed.
 
 - [ ] **Step 8: Поправить спеку**
 
-В `docs/superpowers/specs/2026-11-09-grocery-bot-design.md` заменить строку
+В `docs/superpowers/specs/2026-11-09-grocery-helper-design.md` заменить строку
 `- **Продукт:** название, категория, единица измерения («шт», «г» или без единицы).`
 на
 `- **Продукт:** название, категория. Единица измерения в v1 не хранится: количество — просто число (единицу при необходимости пишут в название продукта).`
@@ -244,8 +244,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 2: Разбор списка блюд
 
 **Files:**
-- Create: `src/GroceryBot/Core/ListParser.cs`
-- Test: `tests/GroceryBot.Tests/Core/ListParserTests.cs`
+- Create: `src/GroceryHelper/Core/ListParser.cs`
+- Test: `tests/GroceryHelper.Tests/Core/ListParserTests.cs`
 
 **Interfaces:**
 - Consumes: `TextNormalizer.Normalize`, `ParsedLine`.
@@ -254,9 +254,9 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Написать падающие тесты**
 
 ```csharp
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Tests.Core;
+namespace GroceryHelper.Tests.Core;
 
 public class ListParserTests
 {
@@ -335,12 +335,12 @@ public class ListParserTests
 Run: `dotnet test --filter "FullyQualifiedName~ListParserTests"`
 Expected: ошибка компиляции — `ListParser` не существует.
 
-- [ ] **Step 3: Реализовать `src/GroceryBot/Core/ListParser.cs`**
+- [ ] **Step 3: Реализовать `src/GroceryHelper/Core/ListParser.cs`**
 
 ```csharp
 using System.Text.RegularExpressions;
 
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public static class ListParser
 {
@@ -408,8 +408,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 3: Сопоставление блюд
 
 **Files:**
-- Create: `src/GroceryBot/Core/DishMatcher.cs`
-- Test: `tests/GroceryBot.Tests/Core/DishMatcherTests.cs`
+- Create: `src/GroceryHelper/Core/DishMatcher.cs`
+- Test: `tests/GroceryHelper.Tests/Core/DishMatcherTests.cs`
 
 **Interfaces:**
 - Consumes: `TextNormalizer`, `DishNameEntry`.
@@ -418,9 +418,9 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Написать падающие тесты**
 
 ```csharp
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Tests.Core;
+namespace GroceryHelper.Tests.Core;
 
 public class DishMatcherTests
 {
@@ -491,10 +491,10 @@ public class DishMatcherTests
 Run: `dotnet test --filter "FullyQualifiedName~DishMatcherTests"`
 Expected: ошибка компиляции — `DishMatcher` не существует.
 
-- [ ] **Step 3: Реализовать `src/GroceryBot/Core/DishMatcher.cs`**
+- [ ] **Step 3: Реализовать `src/GroceryHelper/Core/DishMatcher.cs`**
 
 ```csharp
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public enum MatchKind { Exact, Suggest, None }
 
@@ -573,8 +573,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 4: Текстовый формат ингредиентов
 
 **Files:**
-- Create: `src/GroceryBot/Core/IngredientTextParser.cs`
-- Test: `tests/GroceryBot.Tests/Core/IngredientTextParserTests.cs`
+- Create: `src/GroceryHelper/Core/IngredientTextParser.cs`
+- Test: `tests/GroceryHelper.Tests/Core/IngredientTextParserTests.cs`
 
 **Interfaces:**
 - Consumes: `Ingredient`.
@@ -583,9 +583,9 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Написать падающие тесты**
 
 ```csharp
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Tests.Core;
+namespace GroceryHelper.Tests.Core;
 
 public class IngredientTextParserTests
 {
@@ -624,13 +624,13 @@ public class IngredientTextParserTests
 Run: `dotnet test --filter "FullyQualifiedName~IngredientTextParserTests"`
 Expected: ошибка компиляции.
 
-- [ ] **Step 3: Реализовать `src/GroceryBot/Core/IngredientTextParser.cs`**
+- [ ] **Step 3: Реализовать `src/GroceryHelper/Core/IngredientTextParser.cs`**
 
 ```csharp
 using System.Globalization;
 using System.Text.RegularExpressions;
 
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public static class IngredientTextParser
 {
@@ -691,8 +691,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 5: Расчёт списка покупок
 
 **Files:**
-- Create: `src/GroceryBot/Core/ShoppingListBuilder.cs`
-- Test: `tests/GroceryBot.Tests/Core/ShoppingListBuilderTests.cs`
+- Create: `src/GroceryHelper/Core/ShoppingListBuilder.cs`
+- Test: `tests/GroceryHelper.Tests/Core/ShoppingListBuilderTests.cs`
 
 **Interfaces:**
 - Consumes: `PlannedDish`, `Dish`, `Ingredient`, `TextNormalizer`.
@@ -706,9 +706,9 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Написать падающие тесты**
 
 ```csharp
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Tests.Core;
+namespace GroceryHelper.Tests.Core;
 
 public class ShoppingListBuilderTests
 {
@@ -823,10 +823,10 @@ public class ShoppingListBuilderTests
 Run: `dotnet test --filter "FullyQualifiedName~ShoppingListBuilderTests"`
 Expected: ошибка компиляции.
 
-- [ ] **Step 3: Реализовать `src/GroceryBot/Core/ShoppingListBuilder.cs`**
+- [ ] **Step 3: Реализовать `src/GroceryHelper/Core/ShoppingListBuilder.cs`**
 
 ```csharp
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public sealed record Source(string DishName, int Meals);
 
@@ -909,8 +909,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 6: Форматирование списка для Telegram
 
 **Files:**
-- Create: `src/GroceryBot/Core/ShoppingListFormatter.cs`
-- Test: `tests/GroceryBot.Tests/Core/ShoppingListFormatterTests.cs`
+- Create: `src/GroceryHelper/Core/ShoppingListFormatter.cs`
+- Test: `tests/GroceryHelper.Tests/Core/ShoppingListFormatterTests.cs`
 
 **Interfaces:**
 - Consumes: `ShoppingList`, `ShoppingItem`, `Source`.
@@ -919,9 +919,9 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Написать падающие тесты**
 
 ```csharp
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Tests.Core;
+namespace GroceryHelper.Tests.Core;
 
 public class ShoppingListFormatterTests
 {
@@ -1020,14 +1020,14 @@ public class ShoppingListFormatterTests
 Run: `dotnet test --filter "FullyQualifiedName~ShoppingListFormatterTests"`
 Expected: ошибка компиляции.
 
-- [ ] **Step 3: Реализовать `src/GroceryBot/Core/ShoppingListFormatter.cs`**
+- [ ] **Step 3: Реализовать `src/GroceryHelper/Core/ShoppingListFormatter.cs`**
 
 ```csharp
 using System.Globalization;
 using System.Net;
 using System.Text;
 
-namespace GroceryBot.Core;
+namespace GroceryHelper.Core;
 
 public static class ShoppingListFormatter
 {
@@ -1156,12 +1156,12 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 7: Хранилище SQLite
 
 **Files:**
-- Create: `src/GroceryBot/Data/DefaultCategories.cs`, `src/GroceryBot/Data/IBotStore.cs`, `src/GroceryBot/Data/SqliteBotStore.cs`
-- Test: `tests/GroceryBot.Tests/Data/SqliteBotStoreTests.cs`
+- Create: `src/GroceryHelper/Data/DefaultCategories.cs`, `src/GroceryHelper/Data/IGroceryStore.cs`, `src/GroceryHelper/Data/SqliteGroceryStore.cs`
+- Test: `tests/GroceryHelper.Tests/Data/SqliteGroceryStoreTests.cs`
 
 **Interfaces:**
 - Consumes: модели из Task 1, `TextNormalizer`.
-- Produces: `DefaultCategories.All : IReadOnlyList<string>`; `IBotStore`:
+- Produces: `DefaultCategories.All : IReadOnlyList<string>`; `IGroceryStore`:
 
 ```csharp
 IReadOnlyList<DishNameEntry> GetDishNames();
@@ -1187,12 +1187,12 @@ void ClearSession(long chatId);
 void BackupTo(string path);                                     // VACUUM INTO
 ```
 
-`SqliteBotStore(string dataSource)` — конструктор принимает путь к файлу или `":memory:"`.
+`SqliteGroceryStore(string dataSource)` — конструктор принимает путь к файлу или `":memory:"`.
 
-- [ ] **Step 1: Создать `src/GroceryBot/Data/DefaultCategories.cs`**
+- [ ] **Step 1: Создать `src/GroceryHelper/Data/DefaultCategories.cs`**
 
 ```csharp
-namespace GroceryBot.Data;
+namespace GroceryHelper.Data;
 
 public static class DefaultCategories
 {
@@ -1206,19 +1206,19 @@ public static class DefaultCategories
 }
 ```
 
-- [ ] **Step 2: Создать `src/GroceryBot/Data/IBotStore.cs`** с интерфейсом из блока Interfaces выше (`using GroceryBot.Core; namespace GroceryBot.Data;`, `public interface IBotStore { ... }` — сигнатуры скопировать дословно).
+- [ ] **Step 2: Создать `src/GroceryHelper/Data/IGroceryStore.cs`** с интерфейсом из блока Interfaces выше (`using GroceryHelper.Core; namespace GroceryHelper.Data;`, `public interface IGroceryStore { ... }` — сигнатуры скопировать дословно).
 
-- [ ] **Step 3: Написать падающие тесты `tests/GroceryBot.Tests/Data/SqliteBotStoreTests.cs`**
+- [ ] **Step 3: Написать падающие тесты `tests/GroceryHelper.Tests/Data/SqliteGroceryStoreTests.cs`**
 
 ```csharp
-using GroceryBot.Core;
-using GroceryBot.Data;
+using GroceryHelper.Core;
+using GroceryHelper.Data;
 
-namespace GroceryBot.Tests.Data;
+namespace GroceryHelper.Tests.Data;
 
-public class SqliteBotStoreTests
+public class SqliteGroceryStoreTests
 {
-    private static SqliteBotStore Create() => new(":memory:");
+    private static SqliteGroceryStore Create() => new(":memory:");
 
     [Fact]
     public void Default_categories_and_portions()
@@ -1371,13 +1371,13 @@ public class SqliteBotStoreTests
         var path = Path.Combine(Path.GetTempPath(), $"gb-backup-{Guid.NewGuid():N}.db");
         try
         {
-            using (var s = new SqliteBotStore(":memory:"))
+            using (var s = new SqliteGroceryStore(":memory:"))
             {
                 s.SaveDish(null, "Борщ", new[] { new Ingredient("Свёкла", 1m) });
                 s.BackupTo(path);
             }
 
-            using var copy = new SqliteBotStore(path);
+            using var copy = new SqliteGroceryStore(path);
             Assert.Equal("Борщ", Assert.Single(copy.ListDishes(null)).Name);
         }
         finally
@@ -1390,19 +1390,19 @@ public class SqliteBotStoreTests
 
 - [ ] **Step 4: Запустить, убедиться что падает**
 
-Run: `dotnet test --filter "FullyQualifiedName~SqliteBotStoreTests"`
+Run: `dotnet test --filter "FullyQualifiedName~SqliteGroceryStoreTests"`
 Expected: ошибка компиляции.
 
-- [ ] **Step 5: Реализовать `src/GroceryBot/Data/SqliteBotStore.cs`**
+- [ ] **Step 5: Реализовать `src/GroceryHelper/Data/SqliteGroceryStore.cs`**
 
 ```csharp
 using System.Globalization;
-using GroceryBot.Core;
+using GroceryHelper.Core;
 using Microsoft.Data.Sqlite;
 
-namespace GroceryBot.Data;
+namespace GroceryHelper.Data;
 
-public sealed class SqliteBotStore : IBotStore, IDisposable
+public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
 {
     private const int ListLimit = 30;
 
@@ -1428,7 +1428,7 @@ public sealed class SqliteBotStore : IBotStore, IDisposable
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
-    public SqliteBotStore(string dataSource)
+    public SqliteGroceryStore(string dataSource)
     {
         _db = new SqliteConnection($"Data Source={dataSource}");
         _db.Open();
@@ -1716,7 +1716,7 @@ public sealed class SqliteBotStore : IBotStore, IDisposable
 
 - [ ] **Step 6: Запустить тесты**
 
-Run: `dotnet test --filter "FullyQualifiedName~SqliteBotStoreTests"`
+Run: `dotnet test --filter "FullyQualifiedName~SqliteGroceryStoreTests"`
 Expected: все passed.
 
 - [ ] **Step 7: Commit**
@@ -1733,8 +1733,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 8: LLM-клиент
 
 **Files:**
-- Create: `src/GroceryBot/Llm/ILlmClient.cs`, `src/GroceryBot/Llm/LlmOptions.cs`, `src/GroceryBot/Llm/LlmResponseParser.cs`, `src/GroceryBot/Llm/OpenAiCompatibleLlmClient.cs`
-- Test: `tests/GroceryBot.Tests/Llm/LlmResponseParserTests.cs`, `tests/GroceryBot.Tests/Llm/OpenAiCompatibleLlmClientTests.cs`
+- Create: `src/GroceryHelper/Llm/ILlmClient.cs`, `src/GroceryHelper/Llm/LlmOptions.cs`, `src/GroceryHelper/Llm/LlmResponseParser.cs`, `src/GroceryHelper/Llm/OpenAiCompatibleLlmClient.cs`
+- Test: `tests/GroceryHelper.Tests/Llm/LlmResponseParserTests.cs`, `tests/GroceryHelper.Tests/Llm/OpenAiCompatibleLlmClientTests.cs`
 
 **Interfaces:**
 - Consumes: `IngredientTextParser`.
@@ -1749,7 +1749,7 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 
 ```csharp
 // ILlmClient.cs
-namespace GroceryBot.Llm;
+namespace GroceryHelper.Llm;
 
 public interface ILlmClient
 {
@@ -1766,7 +1766,7 @@ public sealed class NullLlmClient : ILlmClient
 
 ```csharp
 // LlmOptions.cs
-namespace GroceryBot.Llm;
+namespace GroceryHelper.Llm;
 
 public sealed class LlmOptions
 {
@@ -1783,9 +1783,9 @@ public sealed class LlmOptions
 - [ ] **Step 2: Написать падающие тесты парсера `LlmResponseParserTests.cs`**
 
 ```csharp
-using GroceryBot.Llm;
+using GroceryHelper.Llm;
 
-namespace GroceryBot.Tests.Llm;
+namespace GroceryHelper.Tests.Llm;
 
 public class LlmResponseParserTests
 {
@@ -1842,9 +1842,9 @@ Expected: ошибка компиляции.
 
 ```csharp
 using System.Text.Json;
-using GroceryBot.Core;
+using GroceryHelper.Core;
 
-namespace GroceryBot.Llm;
+namespace GroceryHelper.Llm;
 
 public static class LlmResponseParser
 {
@@ -1894,9 +1894,9 @@ Expected: все passed.
 ```csharp
 using System.Net;
 using System.Text;
-using GroceryBot.Llm;
+using GroceryHelper.Llm;
 
-namespace GroceryBot.Tests.Llm;
+namespace GroceryHelper.Tests.Llm;
 
 public class OpenAiCompatibleLlmClientTests
 {
@@ -1986,7 +1986,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 
-namespace GroceryBot.Llm;
+namespace GroceryHelper.Llm;
 
 public sealed class OpenAiCompatibleLlmClient : ILlmClient
 {
@@ -2089,8 +2089,8 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 9: Диалог со списком блюд
 
 **Files:**
-- Create: `src/GroceryBot/Conversation/IMessenger.cs`, `src/GroceryBot/Conversation/Session.cs`, `src/GroceryBot/Conversation/ConversationEngine.cs`, `tests/GroceryBot.Tests/Support/Fakes.cs`
-- Test: `tests/GroceryBot.Tests/Conversation/ConversationEngineTests.cs`
+- Create: `src/GroceryHelper/Conversation/IMessenger.cs`, `src/GroceryHelper/Conversation/Session.cs`, `src/GroceryHelper/Conversation/ConversationEngine.cs`, `tests/GroceryHelper.Tests/Support/Fakes.cs`
+- Test: `tests/GroceryHelper.Tests/Conversation/ConversationEngineTests.cs`
 
 **Interfaces:**
 - Consumes: всё из Tasks 1–8.
@@ -2099,14 +2099,14 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
   - `interface IMessenger { Task SendAsync(long chatId,string html,IReadOnlyList<IReadOnlyList<Button>>? keyboard = null,CancellationToken ct = default); Task SendFileAsync(long chatId,string path,string caption,CancellationToken ct = default); }`
   - `enum Phase { Idle, ConfirmingMatch, AwaitingIngredients, AwaitingCategory, EditingDish, ChoosingProductCategory }`
   - `Session` (`Phase Phase; List<PlannedLine> Lines; int Cursor; List<long> Candidates; List<string> PendingProducts; long? EditDishId; string? ProductForCategory`) и `PlannedLine { string Name; int Meals; long? DishId }`
-  - `SessionStorage.Load(IBotStore,long) : Session`, `.Save(IBotStore,long,Session)`, `.Clear(IBotStore,long)`
-  - `ConversationEngine(IBotStore store,IMessenger messenger,ILlmClient llm)` с `OnTextAsync(long chatId,string text,CancellationToken ct = default)`, `OnButtonAsync(long chatId,string data,CancellationToken ct = default)`. Кнопки: `m:{dishId}` / `m:new`, `skip`, `c:{index}`.
+  - `SessionStorage.Load(IGroceryStore,long) : Session`, `.Save(IGroceryStore,long,Session)`, `.Clear(IGroceryStore,long)`
+  - `ConversationEngine(IGroceryStore store,IMessenger messenger,ILlmClient llm)` с `OnTextAsync(long chatId,string text,CancellationToken ct = default)`, `OnButtonAsync(long chatId,string data,CancellationToken ct = default)`. Кнопки: `m:{dishId}` / `m:new`, `skip`, `c:{index}`.
   - Публичный `ConversationEngine.Esc(string)` не нужен; `CommandHandler` (Task 10) использует `System.Net.WebUtility.HtmlEncode` напрямую.
 
 - [ ] **Step 1: Создать `IMessenger.cs`**
 
 ```csharp
-namespace GroceryBot.Conversation;
+namespace GroceryHelper.Conversation;
 
 public sealed record Button(string Text, string Data);
 
@@ -2127,9 +2127,9 @@ public interface IMessenger
 
 ```csharp
 using System.Text.Json;
-using GroceryBot.Data;
+using GroceryHelper.Data;
 
-namespace GroceryBot.Conversation;
+namespace GroceryHelper.Conversation;
 
 public enum Phase { Idle, ConfirmingMatch, AwaitingIngredients, AwaitingCategory, EditingDish, ChoosingProductCategory }
 
@@ -2153,7 +2153,7 @@ public sealed class Session
 
 public static class SessionStorage
 {
-    public static Session Load(IBotStore store, long chatId)
+    public static Session Load(IGroceryStore store, long chatId)
     {
         var json = store.LoadSession(chatId);
         if (json is null) return new Session();
@@ -2161,20 +2161,20 @@ public static class SessionStorage
         catch (JsonException) { return new Session(); }
     }
 
-    public static void Save(IBotStore store, long chatId, Session session)
+    public static void Save(IGroceryStore store, long chatId, Session session)
         => store.SaveSession(chatId, JsonSerializer.Serialize(session));
 
-    public static void Clear(IBotStore store, long chatId) => store.ClearSession(chatId);
+    public static void Clear(IGroceryStore store, long chatId) => store.ClearSession(chatId);
 }
 ```
 
-- [ ] **Step 3: Создать тестовые заглушки `tests/GroceryBot.Tests/Support/Fakes.cs`**
+- [ ] **Step 3: Создать тестовые заглушки `tests/GroceryHelper.Tests/Support/Fakes.cs`**
 
 ```csharp
-using GroceryBot.Conversation;
-using GroceryBot.Llm;
+using GroceryHelper.Conversation;
+using GroceryHelper.Llm;
 
-namespace GroceryBot.Tests.Support;
+namespace GroceryHelper.Tests.Support;
 
 public sealed record Sent(long ChatId, string Html, IReadOnlyList<IReadOnlyList<Button>>? Keyboard)
 {
@@ -2215,17 +2215,17 @@ public sealed class FakeLlm : ILlmClient
 - [ ] **Step 4: Написать падающие тесты `ConversationEngineTests.cs`**
 
 ```csharp
-using GroceryBot.Conversation;
-using GroceryBot.Core;
-using GroceryBot.Data;
-using GroceryBot.Tests.Support;
+using GroceryHelper.Conversation;
+using GroceryHelper.Core;
+using GroceryHelper.Data;
+using GroceryHelper.Tests.Support;
 
-namespace GroceryBot.Tests.Conversation;
+namespace GroceryHelper.Tests.Conversation;
 
 public class ConversationEngineTests : IDisposable
 {
     private const long Chat = 1;
-    private readonly SqliteBotStore _store = new(":memory:");
+    private readonly SqliteGroceryStore _store = new(":memory:");
     private readonly FakeMessenger _msg = new();
     private readonly FakeLlm _llm = new();
     private readonly ConversationEngine _engine;
@@ -2413,23 +2413,23 @@ public class ConversationEngineTests : IDisposable
 Run: `dotnet test --filter "FullyQualifiedName~ConversationEngineTests"`
 Expected: ошибка компиляции — `ConversationEngine` не существует.
 
-- [ ] **Step 6: Реализовать `src/GroceryBot/Conversation/ConversationEngine.cs`**
+- [ ] **Step 6: Реализовать `src/GroceryHelper/Conversation/ConversationEngine.cs`**
 
 ```csharp
 using System.Net;
-using GroceryBot.Core;
-using GroceryBot.Data;
-using GroceryBot.Llm;
+using GroceryHelper.Core;
+using GroceryHelper.Data;
+using GroceryHelper.Llm;
 
-namespace GroceryBot.Conversation;
+namespace GroceryHelper.Conversation;
 
 public sealed class ConversationEngine
 {
-    private readonly IBotStore _store;
+    private readonly IGroceryStore _store;
     private readonly IMessenger _msg;
     private readonly ILlmClient _llm;
 
-    public ConversationEngine(IBotStore store, IMessenger messenger, ILlmClient llm)
+    public ConversationEngine(IGroceryStore store, IMessenger messenger, ILlmClient llm)
     {
         _store = store;
         _msg = messenger;
@@ -2733,30 +2733,30 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 10: Команды и управление базой
 
 **Files:**
-- Create: `src/GroceryBot/Conversation/BackupRunner.cs`, `src/GroceryBot/Conversation/CommandHandler.cs`, `src/GroceryBot/Conversation/BotController.cs`
-- Test: `tests/GroceryBot.Tests/Conversation/CommandHandlerTests.cs`
+- Create: `src/GroceryHelper/Conversation/BackupRunner.cs`, `src/GroceryHelper/Conversation/CommandHandler.cs`, `src/GroceryHelper/Conversation/BotController.cs`
+- Test: `tests/GroceryHelper.Tests/Conversation/CommandHandlerTests.cs`
 
 **Interfaces:**
-- Consumes: `IBotStore`, `IMessenger`, `SessionStorage`, `ConversationEngine`, `IngredientTextParser`.
+- Consumes: `IGroceryStore`, `IMessenger`, `SessionStorage`, `ConversationEngine`, `IngredientTextParser`.
 - Produces:
-  - `BackupRunner(IBotStore store, IMessenger messenger)` с `Task SendBackupAsync(long chatId, CancellationToken ct = default)`.
-  - `CommandHandler(IBotStore store, IMessenger messenger, BackupRunner backup)` с `Task<bool> TryHandleAsync(long chatId,string text,CancellationToken ct = default)` (true, если текст — команда `/…`) и `Task<bool> TryHandleButtonAsync(long chatId,string data,CancellationToken ct = default)` (true, если кнопка с префиксом `d`, `de`, `dd`, `dx`, `cu`, `p`).
+  - `BackupRunner(IGroceryStore store, IMessenger messenger)` с `Task SendBackupAsync(long chatId, CancellationToken ct = default)`.
+  - `CommandHandler(IGroceryStore store, IMessenger messenger, BackupRunner backup)` с `Task<bool> TryHandleAsync(long chatId,string text,CancellationToken ct = default)` (true, если текст — команда `/…`) и `Task<bool> TryHandleButtonAsync(long chatId,string data,CancellationToken ct = default)` (true, если кнопка с префиксом `d`, `de`, `dd`, `dx`, `cu`, `p`).
   - `BotController(ConversationEngine engine, CommandHandler commands)` с `OnTextAsync(long,string,CancellationToken = default)` и `OnButtonAsync(long,string,CancellationToken = default)`.
   - Команды: `/start`, `/help`, `/cancel`, `/portions [N]` (1–10), `/categories`, `/dishes [поиск]`, `/products [поиск]`, `/backup`. Кнопки: `d:{id}` показать, `de:{id}` править, `dd:{id}` спросить об удалении, `dx:{id}` удалить, `cu:{i}` поднять категорию, `p:{id}` сменить категорию продукта (дальше работает `c:{i}` из Task 9).
 
 - [ ] **Step 1: Создать `BackupRunner.cs`**
 
 ```csharp
-using GroceryBot.Data;
+using GroceryHelper.Data;
 
-namespace GroceryBot.Conversation;
+namespace GroceryHelper.Conversation;
 
 public sealed class BackupRunner
 {
-    private readonly IBotStore _store;
+    private readonly IGroceryStore _store;
     private readonly IMessenger _msg;
 
-    public BackupRunner(IBotStore store, IMessenger messenger)
+    public BackupRunner(IGroceryStore store, IMessenger messenger)
     {
         _store = store;
         _msg = messenger;
@@ -2781,17 +2781,17 @@ public sealed class BackupRunner
 - [ ] **Step 2: Написать падающие тесты `CommandHandlerTests.cs`**
 
 ```csharp
-using GroceryBot.Conversation;
-using GroceryBot.Core;
-using GroceryBot.Data;
-using GroceryBot.Tests.Support;
+using GroceryHelper.Conversation;
+using GroceryHelper.Core;
+using GroceryHelper.Data;
+using GroceryHelper.Tests.Support;
 
-namespace GroceryBot.Tests.Conversation;
+namespace GroceryHelper.Tests.Conversation;
 
 public class CommandHandlerTests : IDisposable
 {
     private const long Chat = 1;
-    private readonly SqliteBotStore _store = new(":memory:");
+    private readonly SqliteGroceryStore _store = new(":memory:");
     private readonly FakeMessenger _msg = new();
     private readonly BotController _bot;
 
@@ -2962,10 +2962,10 @@ Expected: ошибка компиляции.
 ```csharp
 using System.Net;
 using System.Text;
-using GroceryBot.Core;
-using GroceryBot.Data;
+using GroceryHelper.Core;
+using GroceryHelper.Data;
 
-namespace GroceryBot.Conversation;
+namespace GroceryHelper.Conversation;
 
 public sealed class CommandHandler
 {
@@ -2978,11 +2978,11 @@ public sealed class CommandHandler
         "/backup — прислать копию базы\n" +
         "/cancel — прервать текущий диалог";
 
-    private readonly IBotStore _store;
+    private readonly IGroceryStore _store;
     private readonly IMessenger _msg;
     private readonly BackupRunner _backup;
 
-    public CommandHandler(IBotStore store, IMessenger messenger, BackupRunner backup)
+    public CommandHandler(IGroceryStore store, IMessenger messenger, BackupRunner backup)
     {
         _store = store;
         _msg = messenger;
@@ -3199,7 +3199,7 @@ public sealed class CommandHandler
 - [ ] **Step 5: Реализовать `BotController.cs`**
 
 ```csharp
-namespace GroceryBot.Conversation;
+namespace GroceryHelper.Conversation;
 
 public sealed class BotController
 {
@@ -3245,12 +3245,12 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 ### Task 11: Telegram-хост, конфигурация, еженедельная копия
 
 **Files:**
-- Create: `src/GroceryBot/Telegram/TelegramOptions.cs`, `src/GroceryBot/Telegram/TelegramMessenger.cs`, `src/GroceryBot/Telegram/BotService.cs`, `src/GroceryBot/Telegram/BackupService.cs`, `src/GroceryBot/Telegram/AllowList.cs`, `src/GroceryBot/appsettings.json`
-- Modify: `src/GroceryBot/Program.cs`
-- Test: `tests/GroceryBot.Tests/Conversation/AllowListTests.cs`
+- Create: `src/GroceryHelper/Telegram/TelegramOptions.cs`, `src/GroceryHelper/Telegram/TelegramMessenger.cs`, `src/GroceryHelper/Telegram/BotService.cs`, `src/GroceryHelper/Telegram/BackupService.cs`, `src/GroceryHelper/Telegram/AllowList.cs`, `src/GroceryHelper/appsettings.json`
+- Modify: `src/GroceryHelper/Program.cs`
+- Test: `tests/GroceryHelper.Tests/Conversation/AllowListTests.cs`
 
 **Interfaces:**
-- Consumes: `BotController`, `IMessenger`, `IBotStore`, `BackupRunner`, `ILlmClient`.
+- Consumes: `BotController`, `IMessenger`, `IGroceryStore`, `BackupRunner`, `ILlmClient`.
 - Produces: `TelegramOptions { string Token; long[] AllowedUserIds }`, `AllowList(IEnumerable<long> ids)` с `IsAllowed(long? userId)`, `TelegramMessenger : IMessenger`, `BotService : BackgroundService`, `BackupService : BackgroundService`, настроенный `Program.cs`.
 
 Telegram.Bot меняет имена методов между мажорными версиями. Код ниже написан под Telegram.Bot 22.x (`SendMessage`, `SendDocument`, `AnswerCallbackQuery`, `GetUpdates`, `Update.Id`). Если компилятор сообщает об иных именах (`SendTextMessageAsync`, `GetUpdatesAsync`, `UpdateId` в более ранних версиях), правьте их только в `TelegramMessenger.cs` и `BotService.cs`; остальной код от Telegram.Bot не зависит.
@@ -3258,9 +3258,9 @@ Telegram.Bot меняет имена методов между мажорным�
 - [ ] **Step 1: Написать падающий тест `AllowListTests.cs`**
 
 ```csharp
-using GroceryBot.Telegram;
+using GroceryHelper.Telegram;
 
-namespace GroceryBot.Tests.Conversation;
+namespace GroceryHelper.Tests.Conversation;
 
 public class AllowListTests
 {
@@ -3289,7 +3289,7 @@ Expected: ошибка компиляции.
 
 ```csharp
 // TelegramOptions.cs
-namespace GroceryBot.Telegram;
+namespace GroceryHelper.Telegram;
 
 public sealed class TelegramOptions
 {
@@ -3300,7 +3300,7 @@ public sealed class TelegramOptions
 
 ```csharp
 // AllowList.cs
-namespace GroceryBot.Telegram;
+namespace GroceryHelper.Telegram;
 
 public sealed class AllowList
 {
@@ -3319,13 +3319,13 @@ Expected: passed.
 - [ ] **Step 5: Реализовать `TelegramMessenger.cs`**
 
 ```csharp
-using GroceryBot.Conversation;
+using GroceryHelper.Conversation;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
 
-namespace GroceryBot.Telegram;
+namespace GroceryHelper.Telegram;
 
 public sealed class TelegramMessenger : IMessenger
 {
@@ -3356,26 +3356,26 @@ public sealed class TelegramMessenger : IMessenger
 - [ ] **Step 6: Реализовать `BotService.cs`**
 
 ```csharp
-using GroceryBot.Conversation;
-using GroceryBot.Data;
+using GroceryHelper.Conversation;
+using GroceryHelper.Data;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 
-namespace GroceryBot.Telegram;
+namespace GroceryHelper.Telegram;
 
 public sealed class BotService : BackgroundService
 {
     private readonly ITelegramBotClient _bot;
     private readonly AllowList _allow;
-    private readonly IBotStore _store;
+    private readonly IGroceryStore _store;
     private readonly BotController _controller;
     private readonly IMessenger _msg;
     private readonly ILogger<BotService> _log;
 
-    public BotService(ITelegramBotClient bot, AllowList allow, IBotStore store,
+    public BotService(ITelegramBotClient bot, AllowList allow, IGroceryStore store,
         BotController controller, IMessenger messenger, ILogger<BotService> log)
     {
         _bot = bot;
@@ -3467,24 +3467,24 @@ public sealed class BotService : BackgroundService
 
 ```csharp
 using System.Globalization;
-using GroceryBot.Conversation;
-using GroceryBot.Data;
+using GroceryHelper.Conversation;
+using GroceryHelper.Data;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
-namespace GroceryBot.Telegram;
+namespace GroceryHelper.Telegram;
 
 public sealed class BackupService : BackgroundService
 {
     private const string LastBackupKey = "last_backup_utc";
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
 
-    private readonly IBotStore _store;
+    private readonly IGroceryStore _store;
     private readonly BackupRunner _runner;
     private readonly AllowList _allow;
     private readonly ILogger<BackupService> _log;
 
-    public BackupService(IBotStore store, BackupRunner runner, AllowList allow, ILogger<BackupService> log)
+    public BackupService(IGroceryStore store, BackupRunner runner, AllowList allow, ILogger<BackupService> log)
     {
         _store = store;
         _runner = runner;
@@ -3545,10 +3545,10 @@ public sealed class BackupService : BackgroundService
 - [ ] **Step 9: Заменить `Program.cs`**
 
 ```csharp
-using GroceryBot.Conversation;
-using GroceryBot.Data;
-using GroceryBot.Llm;
-using GroceryBot.Telegram;
+using GroceryHelper.Conversation;
+using GroceryHelper.Data;
+using GroceryHelper.Llm;
+using GroceryHelper.Telegram;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -3565,7 +3565,7 @@ var dbPath = builder.Configuration["Database:Path"] ?? "data/grocery.db";
 var dir = Path.GetDirectoryName(Path.GetFullPath(dbPath));
 if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
-builder.Services.AddSingleton<IBotStore>(_ => new SqliteBotStore(dbPath));
+builder.Services.AddSingleton<IGroceryStore>(_ => new SqliteGroceryStore(dbPath));
 builder.Services.AddSingleton(new AllowList(telegram.AllowedUserIds));
 builder.Services.AddSingleton<ITelegramBotClient>(_ => new TelegramBotClient(telegram.Token));
 builder.Services.AddSingleton<IMessenger, TelegramMessenger>();
@@ -3614,22 +3614,22 @@ Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>"
 - [ ] **Step 1: Создать `Dockerfile`**
 
 ```dockerfile
-FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
-COPY GroceryBot.sln .
-COPY src/GroceryBot/GroceryBot.csproj src/GroceryBot/
-COPY tests/GroceryBot.Tests/GroceryBot.Tests.csproj tests/GroceryBot.Tests/
+COPY GroceryHelper.sln .
+COPY src/GroceryHelper/GroceryHelper.csproj src/GroceryHelper/
+COPY tests/GroceryHelper.Tests/GroceryHelper.Tests.csproj tests/GroceryHelper.Tests/
 RUN dotnet restore
 COPY . .
-RUN dotnet publish src/GroceryBot/GroceryBot.csproj -c Release -o /app --no-restore
+RUN dotnet publish src/GroceryHelper/GroceryHelper.csproj -c Release -o /app --no-restore
 
-FROM mcr.microsoft.com/dotnet/runtime:8.0
+FROM mcr.microsoft.com/dotnet/runtime:10.0
 WORKDIR /app
 COPY --from=build /app .
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=true \
     Database__Path=/data/grocery.db
 VOLUME /data
-ENTRYPOINT ["dotnet", "GroceryBot.dll"]
+ENTRYPOINT ["dotnet", "GroceryHelper.dll"]
 ```
 
 - [ ] **Step 2: Создать `.dockerignore`**
@@ -3646,7 +3646,7 @@ docs/
 - [ ] **Step 3: Создать `README.md`**
 
 ````markdown
-# grocery-bot
+# grocery-helper
 
 Telegram-бот: присылаете список блюд на неделю, получаете список покупок,
 отсортированный по порядку обхода магазина. Дизайн: `docs/superpowers/specs/`.
@@ -3677,17 +3677,17 @@ Telegram-бот: присылаете список блюд на неделю, �
 ## Запуск локально
 
 ```bash
-dotnet run --project src/GroceryBot
+dotnet run --project src/GroceryHelper
 # с переменными окружения Telegram__Token=... Telegram__AllowedUserIds__0=...
 ```
 
 ## Docker
 
 ```bash
-docker build -t grocery-bot .
-docker run -d --name grocery-bot --restart unless-stopped \
+docker build -t grocery-helper .
+docker run -d --name grocery-helper --restart unless-stopped \
   -e Telegram__Token=... -e Telegram__AllowedUserIds__0=... -e Telegram__AllowedUserIds__1=... \
-  -v grocery-data:/data grocery-bot
+  -v grocery-data:/data grocery-helper
 ```
 
 ## Azure (справочные команды; проверьте по актуальной документации Azure CLI)
@@ -3699,10 +3699,10 @@ docker run -d --name grocery-bot --restart unless-stopped \
 ```bash
 az group create -n grocery-rg -l westeurope
 az acr create -g grocery-rg -n <acrname> --sku Basic
-az acr build -r <acrname> -t grocery-bot:latest .
+az acr build -r <acrname> -t grocery-helper:latest .
 az appservice plan create -g grocery-rg -n grocery-plan --is-linux --sku B1
 az webapp create -g grocery-rg -p grocery-plan -n <appname> \
-  --container-image-name <acrname>.azurecr.io/grocery-bot:latest
+  --container-image-name <acrname>.azurecr.io/grocery-helper:latest
 az webapp config appsettings set -g grocery-rg -n <appname> --settings \
   WEBSITES_ENABLE_APP_SERVICE_STORAGE=true Database__Path=/home/grocery.db \
   Telegram__Token=... Telegram__AllowedUserIds__0=...
@@ -3719,11 +3719,11 @@ az webapp config appsettings set -g grocery-rg -n <appname> --settings \
 
 - [ ] **Step 4: Проверить сборку образа (если доступен Docker)**
 
-Docker на этой машине не установлен. Если Docker есть на целевой машине: `docker build -t grocery-bot .` — ожидается успешная сборка. Иначе пропустить шаг и убедиться, что `dotnet publish src/GroceryBot -c Release -o /tmp/gb-publish` проходит и в каталоге есть `GroceryBot.dll`.
+Docker на этой машине не установлен. Если Docker есть на целевой машине: `docker build -t grocery-helper .` — ожидается успешная сборка. Иначе пропустить шаг и убедиться, что `dotnet publish src/GroceryHelper -c Release -o /tmp/gb-publish` проходит и в каталоге есть `GroceryHelper.dll`.
 
 - [ ] **Step 5: Ручной прогон на реальном боте (приёмка)**
 
-Нужны токен бота и Telegram ID. Запустить локально (`dotnet run --project src/GroceryBot` с переменными из README), затем в Telegram:
+Нужны токен бота и Telegram ID. Запустить локально (`dotnet run --project src/GroceryHelper` с переменными из README), затем в Telegram:
 
 1. `/start` — приходит справка.
 2. Отправить список из спеки (завтрак/обед/ужин с «х2», «х3» и строкой с «/»). Ожидаемо: сводка «Распознано блюд: …», затем по очереди вопросы про новые блюда.
@@ -3766,6 +3766,6 @@ git push origin main
 
 **Отклонение от спеки.** Единица измерения продукта не хранится (исправлено в спеке в Task 1).
 
-**Согласованность типов.** `ShoppingItem.Total`, `Source`, `Session`, `Phase`, `Buttons.Rows`, `IBotStore` (включая `GetProduct`, `GetSetting`/`SetSetting`) используются в Tasks 5–11 с теми же именами и сигнатурами.
+**Согласованность типов.** `ShoppingItem.Total`, `Source`, `Session`, `Phase`, `Buttons.Rows`, `IGroceryStore` (включая `GetProduct`, `GetSetting`/`SetSetting`) используются в Tasks 5–11 с теми же именами и сигнатурами.
 
 **Известные риски.** Имена методов Telegram.Bot зависят от версии (см. примечание в Task 11). Поведение постоянного тома Azure для SQLite проверяется вручную перед переходом на Azure (README).

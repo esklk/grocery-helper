@@ -6,6 +6,7 @@ namespace GroceryHelper.Conversation;
 
 public sealed class CommandHandler
 {
+    private const int RenameAliasPageSize = 15;
     private const string HelpText =
         "Пришлите список блюд на неделю, и я соберу список покупок.\n\n" +
         "/dishes [поиск] — блюда: смотреть, править, удалять\n" +
@@ -28,7 +29,14 @@ public sealed class CommandHandler
 
     public async Task<bool> TryHandleAsync(long chatId, string text, CancellationToken ct = default)
     {
-        if (!text.StartsWith('/')) return false;
+        if (!text.StartsWith('/'))
+        {
+            var session = SessionStorage.Load(_store, chatId);
+            if (session.Phase != Phase.RenamingDish) return false;
+
+            await RenameDishFromTextAsync(chatId, session, text, ct);
+            return true;
+        }
 
         var space = text.IndexOf(' ');
         var command = (space < 0 ? text : text[..space]).ToLowerInvariant();
@@ -87,6 +95,18 @@ public sealed class CommandHandler
                 return true;
             case "de":
                 await BeginEditAsync(chatId, argument, ct);
+                return true;
+            case "rn":
+                await BeginRenameAsync(chatId, argument, ct);
+                return true;
+            case "ra":
+                await RenameFromAliasAsync(chatId, argument, messageId, ct);
+                return true;
+            case "rp":
+                await ChangeRenameAliasPageAsync(chatId, argument, messageId, ct);
+                return true;
+            case "rnew":
+                await BeginCustomRenameAsync(chatId, argument, messageId, ct);
                 return true;
             case "dd":
                 await AskDeleteAsync(chatId, argument, ct);
@@ -169,7 +189,7 @@ public sealed class CommandHandler
             ct);
     }
 
-    private async Task ShowDishAsync(long chatId, string argument, CancellationToken ct)
+    private async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
     {
         var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
         if (dish is null)
@@ -185,14 +205,15 @@ public sealed class CommandHandler
             new[]
             {
                 new Button("✏️ Править", $"de:{id}"),
+                new Button("✏️ Название", $"rn:{id}"),
                 new Button("🗑 Удалить", $"dd:{id}")
             },
             2);
-        await Send(
-            chatId,
-            $"<b>{Esc(dish.Name)}</b>\nКоличества — на 1 порцию.\n<pre>{Esc(body)}</pre>",
-            keyboard,
-            ct);
+        var html = $"<b>{Esc(dish.Name)}</b>\nКоличества — на 1 порцию.\n<pre>{Esc(body)}</pre>";
+        if (messageId is { } existingMessageId)
+            await _messenger.EditMessageAsync(chatId, existingMessageId, html, keyboard, ct);
+        else
+            await Send(chatId, html, keyboard, ct);
     }
 
     private async Task BeginEditAsync(long chatId, string argument, CancellationToken ct)
@@ -214,6 +235,222 @@ public sealed class CommandHandler
             null,
             ct);
     }
+
+    private async Task BeginRenameAsync(long chatId, string argument, CancellationToken ct)
+    {
+        var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
+        if (dish is null)
+        {
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        var session = new Session
+        {
+            Phase = Phase.ChoosingDishName,
+            RenameDishId = id,
+            RenameToken = Guid.NewGuid().ToString("N")[..12],
+            RenameAliases = _store.GetDishAliases(id).ToList()
+        };
+        SessionStorage.Save(_store, chatId, session);
+        session.RenamePromptMessageId = await ShowRenameOptionsAsync(chatId, dish, session, null, ct);
+        SessionStorage.Save(_store, chatId, session);
+    }
+
+    private async Task<int> ShowRenameOptionsAsync(
+        long chatId,
+        Dish dish,
+        Session session,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var pageCount = Math.Max(1, (session.RenameAliases.Count + RenameAliasPageSize - 1) / RenameAliasPageSize);
+        var buttons = session.RenameAliases
+            .Skip(session.RenameAliasPage * RenameAliasPageSize)
+            .Take(RenameAliasPageSize)
+            .Select((alias, offset) => new Button(
+                alias.DisplayName,
+                $"ra:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage * RenameAliasPageSize + offset}"))
+            .ToList();
+
+        if (session.RenameAliasPage > 0)
+            buttons.Add(new Button("⬅️ Предыдущие", $"rp:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage - 1}"));
+        if (session.RenameAliasPage + 1 < pageCount)
+            buttons.Add(new Button("Следующие ➡️", $"rp:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage + 1}"));
+        buttons.Add(new Button("✏️ Ввести новое название", $"rnew:{dish.Id}:{session.RenameToken}"));
+
+        var prompt = session.RenameAliases.Count == 0
+            ? $"Основное название блюда: <b>{Esc(dish.Name)}</b>.\nАлиасов пока нет — введите новое название или отмените действие."
+            : $"Основное название блюда: <b>{Esc(dish.Name)}</b>.\nВыберите алиас, чтобы сделать его основным, или введите новое название.";
+        var keyboard = Buttons.Rows(buttons);
+        if (messageId is { } existingMessageId)
+        {
+            await _messenger.EditMessageAsync(chatId, existingMessageId, prompt, keyboard, ct);
+            return existingMessageId;
+        }
+
+        return await Send(chatId, prompt, keyboard, ct);
+    }
+
+    private async Task RenameFromAliasAsync(
+        long chatId,
+        string argument,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var parts = argument.Split(':');
+        var session = SessionStorage.Load(_store, chatId);
+        if (parts.Length != 3 ||
+            !long.TryParse(parts[0], out var dishId) ||
+            !int.TryParse(parts[2], out var aliasIndex) ||
+            !IsCurrentRenamePrompt(session, dishId, parts[1], messageId, Phase.ChoosingDishName) ||
+            aliasIndex < session.RenameAliasPage * RenameAliasPageSize ||
+            aliasIndex >= Math.Min(
+                session.RenameAliasPage * RenameAliasPageSize + RenameAliasPageSize,
+                session.RenameAliases.Count))
+        {
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+            return;
+        }
+
+        var dish = _store.GetDish(dishId);
+        if (dish is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        var alias = session.RenameAliases[aliasIndex];
+        if (!_store.TryRenameDish(dishId, alias.DisplayName))
+        {
+            await Send(chatId, "Это название уже используется другим блюдом.", null, ct);
+            return;
+        }
+
+        await CompleteRenameAsync(chatId, dishId, messageId, ct);
+    }
+
+    private async Task ChangeRenameAliasPageAsync(
+        long chatId,
+        string argument,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var parts = argument.Split(':');
+        var session = SessionStorage.Load(_store, chatId);
+        if (parts.Length != 3 ||
+            !long.TryParse(parts[0], out var dishId) ||
+            !int.TryParse(parts[2], out var page) ||
+            !IsCurrentRenamePrompt(session, dishId, parts[1], messageId, Phase.ChoosingDishName))
+        {
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+            return;
+        }
+
+        var pageCount = Math.Max(1, (session.RenameAliases.Count + RenameAliasPageSize - 1) / RenameAliasPageSize);
+        var dish = _store.GetDish(dishId);
+        if (dish is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        if (page < 0 || page >= pageCount)
+        {
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+            return;
+        }
+
+        session.RenameAliasPage = page;
+        SessionStorage.Save(_store, chatId, session);
+        await ShowRenameOptionsAsync(chatId, dish, session, messageId, ct);
+    }
+
+    private async Task BeginCustomRenameAsync(
+        long chatId,
+        string argument,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var parts = argument.Split(':');
+        var session = SessionStorage.Load(_store, chatId);
+        if (parts.Length != 2 ||
+            !long.TryParse(parts[0], out var dishId) ||
+            !IsCurrentRenamePrompt(session, dishId, parts[1], messageId, Phase.ChoosingDishName))
+        {
+            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+            return;
+        }
+
+        var dish = _store.GetDish(dishId);
+        if (dish is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        var prompt = $"Введите новое название для блюда <b>{Esc(dish.Name)}</b>. Отмена: /cancel.";
+        if (session.RenamePromptMessageId is { } promptId)
+            await _messenger.EditMessageAsync(chatId, promptId, prompt, null, ct);
+        else
+            session.RenamePromptMessageId = await Send(chatId, prompt, null, ct);
+
+        session.Phase = Phase.RenamingDish;
+        SessionStorage.Save(_store, chatId, session);
+    }
+
+    private async Task RenameDishFromTextAsync(
+        long chatId,
+        Session session,
+        string text,
+        CancellationToken ct)
+    {
+        if (session.RenameDishId is not { } dishId || _store.GetDish(dishId) is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        var name = text.Trim();
+        if (TextNormalizer.Normalize(name).Length == 0)
+        {
+            await Send(chatId, "Название не может быть пустым. Введите название ещё раз.", null, ct);
+            return;
+        }
+
+        if (!_store.TryRenameDish(dishId, name))
+        {
+            await Send(chatId, "Это название уже используется другим блюдом. Введите другое.", null, ct);
+            return;
+        }
+
+        await CompleteRenameAsync(chatId, dishId, session.RenamePromptMessageId, ct);
+    }
+
+    private async Task CompleteRenameAsync(
+        long chatId,
+        long dishId,
+        int? messageId,
+        CancellationToken ct)
+    {
+        SessionStorage.Clear(_store, chatId);
+        await ShowDishAsync(chatId, dishId.ToString(System.Globalization.CultureInfo.InvariantCulture), ct, messageId);
+    }
+
+    private static bool IsCurrentRenamePrompt(
+        Session session,
+        long dishId,
+        string token,
+        int? messageId,
+        Phase phase)
+        => session.Phase == phase &&
+           session.RenameDishId == dishId &&
+           string.Equals(session.RenameToken, token, StringComparison.Ordinal) &&
+           session.RenamePromptMessageId == messageId;
 
     private async Task AskDeleteAsync(long chatId, string argument, CancellationToken ct)
     {

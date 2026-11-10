@@ -44,6 +44,20 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         }
     }
 
+    public IReadOnlyList<DishAlias> GetDishAliases(long dishId)
+    {
+        lock (_gate)
+        {
+            var aliases = new List<DishAlias>();
+            using var command = Cmd(
+                "SELECT name_key, display_name FROM dish_names WHERE dish_id=@dishId AND is_primary=0 ORDER BY display_name COLLATE NOCASE",
+                ("@dishId", dishId));
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) aliases.Add(new DishAlias(reader.GetString(0), reader.GetString(1)));
+            return aliases;
+        }
+    }
+
     public Dish? GetDish(long id)
     {
         lock (_gate)
@@ -117,12 +131,14 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
             var nameKey = TextNormalizer.Normalize(name);
             using (var command = Cmd(
                        """
-                       INSERT INTO dish_names(name_key, dish_id, is_primary) VALUES(@key,@dishId,1)
-                       ON CONFLICT(name_key) DO UPDATE SET is_primary=1
+                       INSERT INTO dish_names(name_key, dish_id, is_primary, display_name)
+                       VALUES(@key,@dishId,1,@name)
+                       ON CONFLICT(name_key) DO UPDATE SET is_primary=1, display_name=excluded.display_name
                        WHERE dish_id=excluded.dish_id
                        """,
                        ("@key", nameKey),
-                       ("@dishId", dishId)))
+                       ("@dishId", dishId),
+                       ("@name", name)))
             {
                 if (command.ExecuteNonQuery() != 1)
                     throw new InvalidOperationException($"Dish name '{name}' is already assigned to another dish.");
@@ -145,15 +161,55 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         }
     }
 
+    public bool TryRenameDish(long id, string name)
+    {
+        var displayName = name.Trim();
+        var nameKey = TextNormalizer.Normalize(displayName);
+        if (nameKey.Length == 0) return false;
+
+        lock (_gate)
+        {
+            using var transaction = _db.BeginTransaction();
+            using (var command = Cmd("SELECT 1 FROM dishes WHERE id=@id", ("@id", id)))
+                if (command.ExecuteScalar() is null)
+                    return false;
+
+            using (var command = Cmd("SELECT dish_id FROM dish_names WHERE name_key=@key", ("@key", nameKey)))
+            {
+                var existingDishId = command.ExecuteScalar();
+                if (existingDishId is not null &&
+                    Convert.ToInt64(existingDishId, CultureInfo.InvariantCulture) != id)
+                    return false;
+            }
+
+            Exec("UPDATE dish_names SET is_primary=0 WHERE dish_id=@id AND is_primary=1", ("@id", id));
+            Exec(
+                """
+                INSERT INTO dish_names(name_key, dish_id, is_primary, display_name)
+                VALUES(@key,@dishId,1,@displayName)
+                ON CONFLICT(name_key) DO UPDATE SET is_primary=1, display_name=excluded.display_name
+                WHERE dish_id=excluded.dish_id
+                """,
+                ("@key", nameKey),
+                ("@dishId", id),
+                ("@displayName", displayName));
+            Exec("UPDATE dishes SET name=@name WHERE id=@id", ("@name", displayName), ("@id", id));
+
+            transaction.Commit();
+            return true;
+        }
+    }
+
     public void AddSynonym(long dishId, string synonym)
     {
         lock (_gate)
         {
             var nameKey = TextNormalizer.Normalize(synonym);
             using var command = Cmd(
-                "INSERT OR IGNORE INTO dish_names(name_key, dish_id, is_primary) VALUES(@key,@dishId,0)",
+                "INSERT OR IGNORE INTO dish_names(name_key, dish_id, is_primary, display_name) VALUES(@key,@dishId,0,@displayName)",
                 ("@key", nameKey),
-                ("@dishId", dishId));
+                ("@dishId", dishId),
+                ("@displayName", synonym));
             command.ExecuteNonQuery();
         }
     }

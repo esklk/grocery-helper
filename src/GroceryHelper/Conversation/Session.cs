@@ -1,4 +1,5 @@
 using System.Text.Json;
+using GroceryHelper.Core;
 using GroceryHelper.Data;
 
 namespace GroceryHelper.Conversation;
@@ -10,7 +11,9 @@ public enum Phase
     AwaitingIngredients,
     AwaitingCategory,
     EditingDish,
-    ChoosingProductCategory
+    ChoosingProductCategory,
+    ChoosingDishName,
+    RenamingDish
 }
 
 public sealed class PlannedLine
@@ -33,6 +36,11 @@ public sealed class Session
     public int? PlanStatusMessageId { get; set; }
     public string? PlanStatusText { get; set; }
     public int SkippedCount { get; set; }
+    public long? RenameDishId { get; set; }
+    public string? RenameToken { get; set; }
+    public List<DishAlias> RenameAliases { get; set; } = new();
+    public int RenameAliasPage { get; set; }
+    public int? RenamePromptMessageId { get; set; }
 }
 
 public static class SessionStorage

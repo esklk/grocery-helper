@@ -55,6 +55,57 @@ public class SqliteGroceryStoreTests
     }
 
     [Fact]
+    public void Dish_aliases_preserve_display_names_and_exclude_the_primary_name()
+    {
+        using var store = Create();
+        var id = store.SaveDish(null, "Паэлья с курицей", Array.Empty<Ingredient>());
+        store.AddSynonym(id, "Паэлья!");
+
+        Assert.Equal(new[] { new DishAlias("паэлья", "Паэлья!") }, store.GetDishAliases(id));
+    }
+
+    [Fact]
+    public void Rename_promotes_alias_and_preserves_old_primary_and_ingredients()
+    {
+        using var store = Create();
+        var id = store.SaveDish(null, "Борщ", new[] { new Ingredient("Свёкла", 1m) });
+        store.AddSynonym(id, "Красный суп");
+        store.AddSynonym(id, "Борщик");
+
+        Assert.True(store.TryRenameDish(id, "Красный суп"));
+
+        Assert.Equal("Красный суп", store.GetDish(id)!.Name);
+        Assert.Equal(new[] { new Ingredient("Свёкла", 1m) }, store.GetDish(id)!.Ingredients);
+        Assert.Equal(
+            new[] { new DishAlias("борщ", "Борщ"), new DishAlias("борщик", "Борщик") },
+            store.GetDishAliases(id));
+        Assert.Contains((id, "красный суп"), store.GetDishNames().Select(name => (name.DishId, name.NameKey)));
+    }
+
+    [Fact]
+    public void Rename_adds_new_primary_name_and_rejects_names_owned_by_other_dishes()
+    {
+        using var store = Create();
+        var firstId = store.SaveDish(null, "Борщ", new[] { new Ingredient("Свёкла", 1m) });
+        store.AddSynonym(firstId, "Красный суп");
+        var secondId = store.SaveDish(null, "Щи", Array.Empty<Ingredient>());
+
+        Assert.True(store.TryRenameDish(firstId, "Борщ украинский"));
+        Assert.False(store.TryRenameDish(firstId, "Щи"));
+        Assert.False(store.TryRenameDish(firstId, " "));
+
+        Assert.Equal("Борщ украинский", store.GetDish(firstId)!.Name);
+        Assert.Equal(new[] { new Ingredient("Свёкла", 1m) }, store.GetDish(firstId)!.Ingredients);
+        Assert.Contains(
+            new DishAlias("борщ", "Борщ"),
+            store.GetDishAliases(firstId));
+        Assert.Contains(
+            new DishAlias("красный суп", "Красный суп"),
+            store.GetDishAliases(firstId));
+        Assert.Equal("Щи", store.GetDish(secondId)!.Name);
+    }
+
+    [Fact]
     public void Updating_dish_replaces_ingredients_and_primary_name()
     {
         using var store = Create();

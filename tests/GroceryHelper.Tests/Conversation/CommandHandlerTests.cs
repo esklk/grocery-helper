@@ -107,6 +107,7 @@ public class CommandHandlerTests : IDisposable
         await _bot.OnButtonAsync(Chat, $"d:{id}");
         Assert.Contains("Картошка 2", _messenger.Last.Html);
         Assert.Contains($"de:{id}", _messenger.Last.ButtonData);
+        Assert.Contains($"rn:{id}", _messenger.Last.ButtonData);
         Assert.Contains($"dd:{id}", _messenger.Last.ButtonData);
 
         await _bot.OnButtonAsync(Chat, $"de:{id}");
@@ -120,6 +121,137 @@ public class CommandHandlerTests : IDisposable
 
         await _bot.OnButtonAsync(Chat, $"dx:{id}");
         Assert.Null(_store.GetDish(id));
+    }
+
+    [Fact]
+    public async Task Rename_from_alias_promotes_it_and_keeps_old_names_and_ingredients()
+    {
+        var id = _store.SaveDish(null, "Борщ", new[] { new Ingredient("Свёкла", 1m) });
+        _store.AddSynonym(id, "Красный суп");
+        _store.AddSynonym(id, "Свекольник");
+
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var prompt = _messenger.Last;
+
+        Assert.Contains("Красный суп", prompt.ButtonTexts);
+        Assert.Contains("Свекольник", prompt.ButtonTexts);
+        Assert.Contains(prompt.ButtonData, data => data.StartsWith($"rnew:{id}:", StringComparison.Ordinal));
+        var aliasButton = prompt.ButtonData.First(data => data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
+        await _bot.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
+
+        var renamed = _store.GetDish(id)!;
+        Assert.Equal("Красный суп", renamed.Name);
+        Assert.Equal(new[] { new Ingredient("Свёкла", 1m) }, renamed.Ingredients);
+        Assert.Equal(
+            new[] { new DishAlias("борщ", "Борщ"), new DishAlias("свекольник", "Свекольник") },
+            _store.GetDishAliases(id));
+        Assert.Equal(prompt.MessageId, _messenger.Last.MessageId);
+        Assert.Contains("Красный суп", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Rename_allows_new_name_when_dish_has_no_aliases()
+    {
+        var id = _store.SaveDish(null, "Каша", Array.Empty<Ingredient>());
+
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var prompt = _messenger.Last;
+        Assert.Contains("Алиасов пока нет", prompt.Html);
+        Assert.DoesNotContain(prompt.ButtonData, data => data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
+
+        var enterName = prompt.ButtonData.Single(data => data.StartsWith($"rnew:{id}:", StringComparison.Ordinal));
+        await _bot.OnButtonAsync(Chat, enterName, messageId: prompt.MessageId);
+        await _bot.OnTextAsync(Chat, "Пшённая каша");
+
+        Assert.Equal("Пшённая каша", _store.GetDish(id)!.Name);
+    }
+
+    [Fact]
+    public async Task Rename_with_new_name_rejects_conflict_then_succeeds()
+    {
+        var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        _store.AddSynonym(id, "Картофельные оладьи");
+        _store.SaveDish(null, "Борщ", Array.Empty<Ingredient>());
+
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var choices = _messenger.Last;
+        var enterName = choices.ButtonData.Single(data => data.StartsWith($"rnew:{id}:", StringComparison.Ordinal));
+        await _bot.OnButtonAsync(Chat, enterName, messageId: choices.MessageId);
+        var namePrompt = _messenger.Messages.Single(message => message.MessageId == choices.MessageId);
+        Assert.Null(namePrompt.Keyboard);
+
+        await _bot.OnTextAsync(Chat, "   ");
+        Assert.Contains("не может быть пустым", _messenger.Last.Html);
+
+        await _bot.OnTextAsync(Chat, "Борщ");
+        Assert.Contains("уже используется другим блюдом", _messenger.Last.Html);
+        Assert.Equal("Драники", _store.GetDish(id)!.Name);
+
+        await _bot.OnTextAsync(Chat, "Домашние драники");
+
+        var renamed = _store.GetDish(id)!;
+        Assert.Equal("Домашние драники", renamed.Name);
+        Assert.Equal(new[] { new Ingredient("Картошка", 2m) }, renamed.Ingredients);
+        Assert.Contains(
+            new DishAlias("драники", "Драники"),
+            _store.GetDishAliases(id));
+        Assert.Contains(
+            new DishAlias("картофельные оладьи", "Картофельные оладьи"),
+            _store.GetDishAliases(id));
+        Assert.Contains("Домашние драники", _messenger.Messages.Single(message => message.MessageId == choices.MessageId).Html);
+        Assert.Null(_store.LoadSession(Chat));
+    }
+
+    [Fact]
+    public async Task Rename_aliases_are_paginated_and_can_be_selected_after_restart()
+    {
+        var id = _store.SaveDish(null, "Суп", Array.Empty<Ingredient>());
+        for (var index = 0; index < 16; index++)
+            _store.AddSynonym(id, $"Вариант {index:00}");
+
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var prompt = _messenger.Last;
+        var nextPage = prompt.ButtonData.Single(data => data.StartsWith($"rp:{id}:", StringComparison.Ordinal));
+
+        await _bot.OnButtonAsync(Chat, nextPage, messageId: prompt.MessageId);
+
+        Assert.Equal(prompt.MessageId, _messenger.Last.MessageId);
+        Assert.Contains("Вариант 15", _messenger.Last.ButtonTexts);
+        var aliasButton = _messenger.Last.ButtonData.Single(data =>
+            data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
+        var restartedCommands = new CommandHandler(
+            _store,
+            _messenger,
+            new BackupRunner(_store, _messenger));
+        var restarted = new BotController(new ConversationEngine(_store, _messenger, new FakeLlm()), restartedCommands);
+
+        await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
+
+        Assert.Equal("Вариант 15", _store.GetDish(id)!.Name);
+        Assert.Equal(prompt.MessageId, _messenger.Last.MessageId);
+    }
+
+    [Fact]
+    public async Task Rename_cancel_leaves_dish_unchanged_and_old_alias_buttons_are_stale()
+    {
+        var id = _store.SaveDish(null, "Борщ", Array.Empty<Ingredient>());
+        _store.AddSynonym(id, "Красный суп");
+
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var prompt = _messenger.Last;
+        var oldAliasButton = prompt.ButtonData.Single(data => data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
+
+        await _bot.OnTextAsync(Chat, "/cancel");
+        await _bot.OnButtonAsync(Chat, oldAliasButton, messageId: prompt.MessageId);
+
+        Assert.Equal("Борщ", _store.GetDish(id)!.Name);
+        Assert.Contains("неактуальна", _messenger.Last.Html);
+        Assert.Null(_store.LoadSession(Chat));
     }
 
     [Fact]

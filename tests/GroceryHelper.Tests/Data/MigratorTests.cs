@@ -1,3 +1,4 @@
+using GroceryHelper.Core;
 using GroceryHelper.Data;
 using Microsoft.Data.Sqlite;
 
@@ -80,6 +81,35 @@ public class MigratorTests
             Assert.True(File.Exists($"{path}.bak-v1"));
             using var backup = Open($"{path}.bak-v1");
             Assert.Equal(1L, Version(backup));
+        }
+        finally { Cleanup(path); }
+    }
+
+    [Fact]
+    public void Dish_display_name_migration_backfills_primary_and_aliases()
+    {
+        var path = TempDb();
+        try
+        {
+            using (var db = Open(path))
+            {
+                Migrator.Apply(db, Migrations.Scripts.Take(3).ToArray(), path);
+                using var command = db.CreateCommand();
+                command.CommandText =
+                    """
+                    INSERT INTO dishes(name) VALUES('Борщ');
+                    INSERT INTO dish_names(name_key, dish_id, is_primary) VALUES('борщ', 1, 1);
+                    INSERT INTO dish_names(name_key, dish_id, is_primary) VALUES('красный суп', 1, 0);
+                    """;
+                command.ExecuteNonQuery();
+            }
+
+            using var store = new SqliteGroceryStore(path);
+
+            Assert.Equal(
+                new[] { new DishAlias("красный суп", "красный суп") },
+                store.GetDishAliases(1));
+            Assert.True(File.Exists($"{path}.bak-v3"));
         }
         finally { Cleanup(path); }
     }

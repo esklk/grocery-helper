@@ -43,6 +43,14 @@ public static class Migrations
             chat_id INTEGER PRIMARY KEY,
             json TEXT NOT NULL);
         """,
+        """
+        ALTER TABLE dish_names ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+        UPDATE dish_names
+        SET display_name = CASE
+            WHEN is_primary = 1 THEN (SELECT name FROM dishes WHERE dishes.id = dish_names.dish_id)
+            ELSE name_key
+        END;
+        """,
     };
 }
 

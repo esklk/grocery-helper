@@ -122,7 +122,7 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
-      activeRevisionsMode: 'Single'
+      activeRevisionsMode: 'Multiple'
       registries: [
         {
           server: registry.properties.loginServer

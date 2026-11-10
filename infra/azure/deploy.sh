@@ -4,8 +4,8 @@ set -euo pipefail
 resource_group="${AZURE_RESOURCE_GROUP:?Missing AZURE_RESOURCE_GROUP}"
 app_name="${AZURE_CONTAINER_APP_NAME:?Missing AZURE_CONTAINER_APP_NAME}"
 acr_name="${AZURE_ACR_NAME:?Missing AZURE_ACR_NAME}"
-commit_sha="${GITHUB_SHA:?Missing GITHUB_SHA}"
-image="${acr_name}.azurecr.io/grocery-helper:${commit_sha}"
+image_tag="${IMAGE_TAG:?Missing IMAGE_TAG}"
+image="${acr_name}.azurecr.io/grocery-helper:${image_tag}"
 
 mapfile -t previous_revisions < <(az containerapp revision list \
   --name "$app_name" \
@@ -98,7 +98,7 @@ for attempt in {1..60}; do
     --query properties.runningState \
     --output tsv 2>/dev/null || true)"
   case "$running_state" in
-    Running|"Running (at max)"|RunningAtMax)
+    Running*)
       trap - EXIT
       echo "Deployed $image as $latest_revision."
       exit 0

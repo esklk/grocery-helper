@@ -96,6 +96,15 @@ az containerapp update -g "$AZURE_RESOURCE_GROUP" -n grocery-helper \
 unset TELEGRAM_TOKEN ENROLLMENT_PIN
 ```
 
+Повторный `az deployment group create` с `main.bicep` перезаписывает конфигурацию приложения. Передайте
+секреты параметрами `telegramToken` и `enrollmentPin` (и текущий `containerImage`), иначе секреты и
+ссылки на них в переменных окружения будут удалены:
+
+```bash
+az deployment group create -g "$AZURE_RESOURCE_GROUP" --template-file infra/azure/main.bicep \
+  --parameters containerImage="$IMAGE" telegramToken="$TELEGRAM_TOKEN" enrollmentPin="$ENROLLMENT_PIN"
+```
+
 Для автоматического деплоя добавьте GitHub-to-Azure OIDC identity и repository variables:
 
 ```bash
@@ -105,10 +114,11 @@ bash infra/azure/configure-github-oidc.sh
 
 Скрипт создаёт federated credential только для `main`, назначает права на push в ACR и обновление
 Container App, затем записывает необходимые несекретные значения через `gh`. Он не создаёт
-client secret. После этого каждый push в `main` запускает тесты, собирает образ с тегом commit SHA,
-публикует его и обновляет Container App. Во время замены workflow деактивирует предыдущую ревизию,
-а после запуска проверяет новую. При ошибке деплоя он пытается снова активировать предыдущую
-ревизию. Workflow можно вручную запустить только для `main`.
+client secret. После этого каждый push в `main` запускает workflow `Build image`: тесты, сборка образа с тегом
+commit SHA и публикация в ACR. Деплой запускается вручную: Actions → `Deploy to Azure` → Run workflow
+(опционально укажите `image_tag`, иначе берётся последний коммит `main`). Во время замены workflow
+деактивирует предыдущую ревизию, а после запуска проверяет новую. При ошибке деплоя он пытается снова
+активировать предыдущую ревизию. Деплой можно запустить только для `main`.
 
 SQLite остаётся на Azure Files с `journal_mode=DELETE` и одной репликой; проверьте работу SQLite
 на Azure mount при первом запуске. Отдельная Azure-копия базы пока не настраивается: `/backup`

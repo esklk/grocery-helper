@@ -1,0 +1,57 @@
+name: Deploy to Azure
+
+# Manual deployment: Actions -> Deploy to Azure -> Run workflow.
+# Deploys an image already published by the "Build image" workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: Image tag (commit SHA) to deploy. Empty = latest commit of the selected branch.
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Sign in to Azure with OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install Container Apps CLI extension
+        run: az extension add --name containerapp --upgrade
+
+      - name: Verify the image exists in ACR
+        run: |
+          az acr repository show \
+            --name "$AZURE_ACR_NAME" \
+            --image "grocery-helper:${IMAGE_TAG}" \
+            --output none || { echo "Image grocery-helper:${IMAGE_TAG} not found in ACR; wait for 'Build image' to finish." >&2; exit 1; }
+        env:
+          AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}
+
+      - name: Deploy image
+        run: bash infra/azure/deploy.sh
+        env:
+          AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+          AZURE_CONTAINER_APP_NAME: ${{ vars.AZURE_CONTAINER_APP_NAME }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          IMAGE_TAG: ${{ inputs.image_tag || github.sha }}

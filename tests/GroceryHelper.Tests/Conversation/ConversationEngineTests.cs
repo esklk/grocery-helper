@@ -222,7 +222,7 @@ public class ConversationEngineTests : IDisposable
         Assert.Equal(
             new[] { "⏹ Капуста х2", "⏹ Молоко х2", "✅ Картошка х2" },
             ProductButtonTexts(afterCheck));
-        Assert.Contains("Скрыть отмеченные", afterCheck.ButtonTexts);
+        Assert.Contains("⏫ Скрыть отмеченные ⏫", afterCheck.ButtonTexts);
 
         var restarted = new ConversationEngine(_store, _messenger, _llm);
         var checkedData = ProductButtonData(afterCheck).Last();
@@ -249,6 +249,7 @@ public class ConversationEngineTests : IDisposable
         Assert.Equal(2, pages.Count);
         Assert.Equal(20, ProductButtonTexts(pages[0]).Length);
         Assert.Single(pages[1].ButtonTexts);
+        Assert.Equal("Продолжение списка: 2/2", pages[1].Html);
         var showData = pages[0].ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, showData, pages[0].MessageId);
         var checkedData = ProductButtonData(pages[0]).First();
@@ -279,7 +280,7 @@ public class ConversationEngineTests : IDisposable
 
         page = _messenger.Messages.Single(message => message.MessageId == page.MessageId);
         Assert.Empty(ProductButtonTexts(page));
-        Assert.Contains("Показать отмеченные", page.ButtonTexts);
+        Assert.Contains("⏬ Показать отмеченные ⏬", page.ButtonTexts);
 
         await _engine.OnButtonAsync(Chat, itemData, page.MessageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);
@@ -290,14 +291,14 @@ public class ConversationEngineTests : IDisposable
 
         page = _messenger.Messages.Single(message => message.MessageId == page.MessageId);
         Assert.Equal(new[] { "✅ Картошка х2" }, ProductButtonTexts(page));
-        Assert.Contains("Скрыть отмеченные", page.ButtonTexts);
+        Assert.Contains("⏫ Скрыть отмеченные ⏫", page.ButtonTexts);
 
         var hideData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await restarted.OnButtonAsync(Chat, hideData, page.MessageId);
 
         page = _messenger.Messages.Single(message => message.MessageId == page.MessageId);
         Assert.Empty(ProductButtonTexts(page));
-        Assert.Contains("Показать отмеченные", page.ButtonTexts);
+        Assert.Contains("⏬ Показать отмеченные ⏬", page.ButtonTexts);
     }
 
     [Fact]
@@ -330,11 +331,8 @@ public class ConversationEngineTests : IDisposable
             .ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, hideData, firstPage.MessageId);
 
-        var hiddenSecondPage = _messenger.Messages.Single(
-            message => message.MessageId == originalSecondPage.MessageId);
-        Assert.Equal("Отмеченные товары скрыты.", hiddenSecondPage.Html);
-        Assert.Empty(hiddenSecondPage.ButtonTexts);
-        Assert.Contains("Отметьте товары в списке:", _messenger.Messages.Single(message => message.MessageId == firstPage.MessageId).Html);
+        Assert.Contains(originalSecondPage.MessageId, _messenger.DeletedMessageIds);
+        Assert.Contains("Список:", _messenger.Messages.Single(message => message.MessageId == firstPage.MessageId).Html);
         await _engine.OnButtonAsync(Chat, itemData, originalSecondPage.MessageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);
 
@@ -346,7 +344,7 @@ public class ConversationEngineTests : IDisposable
         Assert.NotNull(currentChecklist);
         Assert.Equal(2, currentChecklist.MessageIds.Count);
         var newSecondPageId = currentChecklist.MessageIds[1];
-        Assert.Equal(originalSecondPage.MessageId, newSecondPageId);
+        Assert.NotEqual(originalSecondPage.MessageId, newSecondPageId);
         Assert.Contains(
             checkedItem,
             ProductButtonTexts(_messenger.Messages.Single(message => message.MessageId == newSecondPageId)));

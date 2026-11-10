@@ -1,5 +1,6 @@
 using GroceryHelper.Conversation;
 using Telegram.Bot;
+using Telegram.Bot.Exceptions;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 using Telegram.Bot.Types.ReplyMarkups;
@@ -53,7 +54,24 @@ public sealed class TelegramMessenger : IMessenger
             cancellationToken: ct);
 
     public async Task DeleteMessageAsync(long chatId, int messageId, CancellationToken ct = default)
-        => await _bot.DeleteMessage(chatId, messageId, cancellationToken: ct);
+    {
+        try
+        {
+            await _bot.DeleteMessage(chatId, messageId, cancellationToken: ct);
+        }
+        catch (ApiRequestException exception) when (
+            exception.ErrorCode == 400 &&
+            exception.Message.Contains("can't be deleted", StringComparison.OrdinalIgnoreCase))
+        {
+            await _bot.EditMessageText(
+                chatId,
+                messageId,
+                "Продолжение списка",
+                parseMode: ParseMode.Html,
+                replyMarkup: ToMarkup(Array.Empty<IReadOnlyList<Button>>()),
+                cancellationToken: ct);
+        }
+    }
 
     public async Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default)
     {

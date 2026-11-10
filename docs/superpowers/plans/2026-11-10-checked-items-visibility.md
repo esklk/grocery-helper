@@ -22,9 +22,10 @@ to reveal and hide them on demand.
 
 - The 20-item page size applies to visible product buttons; the visibility button does not
   count as a product.
-- Keep at least the first checklist message for the visibility control. When hiding items
-  reduces the page count, turn surplus pages into inert “Отмеченные товары скрыты.”
-  messages and reuse them if pages are needed again.
+- Keep at least the first checklist message for the visibility control. Delete surplus
+  pages when hiding items reduces the page count, and create pages as needed when showing
+  them again. If Telegram refuses to delete an old page, remove its buttons and leave a
+  minimal “Продолжение списка” label.
 - Refresh page labels, keyboards, and message IDs whenever the visible item ordering or
   page count changes. Ignore callbacks for items that are no longer visible on that page.
 - Persist the visibility state with the active checklist so callbacks from any page use
@@ -36,6 +37,6 @@ to reveal and hide them on demand.
 2. Derive displayed products from the visibility state before splitting them into pages.
 3. Add a visibility callback and place its button only on the first checklist message.
 4. Reconcile Telegram checklist messages when visibility changes: edit retained pages,
-   neutralize surplus pages, and send any additional pages required.
+   delete excess pages, and send any additional pages required.
 5. Validate page membership against visible items and test hide/show, all-items-checked,
    pagination changes, callback validation, and persistence across restart.

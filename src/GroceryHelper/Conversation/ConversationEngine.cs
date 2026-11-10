@@ -19,7 +19,11 @@ public sealed class ConversationEngine
         _llm = llm;
     }
 
-    public async Task OnTextAsync(long chatId, string text, CancellationToken ct = default)
+    public async Task OnTextAsync(
+        long chatId,
+        string text,
+        CancellationToken ct = default,
+        int? messageId = null)
     {
         var session = SessionStorage.Load(_store, chatId);
         switch (session.Phase)
@@ -28,10 +32,10 @@ public sealed class ConversationEngine
                 await StartPlanAsync(chatId, text, ct);
                 break;
             case Phase.AwaitingIngredients:
-                await HandleIngredientsAsync(chatId, session, text, ct);
+                await HandleIngredientsAsync(chatId, session, text, messageId, ct);
                 break;
             case Phase.EditingDish:
-                await HandleEditAsync(chatId, session, text, ct);
+                await HandleEditAsync(chatId, session, text, messageId, ct);
                 break;
             default:
                 await Send(chatId, "Выберите вариант кнопкой выше или отправьте /cancel.", null, ct);
@@ -59,9 +63,9 @@ public sealed class ConversationEngine
         var session = SessionStorage.Load(_store, chatId);
 
         if (data.StartsWith("m:", StringComparison.Ordinal) && session.Phase == Phase.ConfirmingMatch)
-            await HandleMatchAsync(chatId, session, data[2..], ct);
+            await HandleMatchAsync(chatId, session, data[2..], messageId, ct);
         else if (data == "skip" && session.Phase == Phase.AwaitingIngredients)
-            await HandleSkipAsync(chatId, session, ct);
+            await HandleSkipAsync(chatId, session, messageId, ct);
         else if (data.StartsWith("c:", StringComparison.Ordinal) &&
                  session.Phase is Phase.AwaitingCategory or Phase.ChoosingProductCategory)
             await HandleCategoryAsync(chatId, session, data[2..], ct);
@@ -90,9 +94,12 @@ public sealed class ConversationEngine
             Lines = parsed.Select(line => new PlannedLine { Name = line.Name, Meals = line.Meals }).ToList()
         };
 
-        await Send(
+        var statusText =
+            $"Распознано блюд: {parsed.Count}. В базе: {known}, нужно уточнить: {parsed.Count - known}.";
+        session.PlanStatusText = statusText;
+        session.PlanStatusMessageId = await Send(
             chatId,
-            $"Распознано блюд: {parsed.Count}. В базе: {known}, нужно уточнить: {parsed.Count - known}.",
+            statusText,
             null,
             ct);
         await AdvanceAsync(chatId, session, ct);
@@ -112,11 +119,13 @@ public sealed class ConversationEngine
                 }
                 else if (match.Kind == MatchKind.Suggest)
                 {
+                    await UpdatePlanStatusAsync(chatId, session, false, ct);
                     await AskMatchAsync(chatId, session, line, match, ct);
                     return;
                 }
                 else
                 {
+                    await UpdatePlanStatusAsync(chatId, session, false, ct);
                     await BeginNewDishAsync(chatId, session, line, ct);
                     return;
                 }
@@ -154,11 +163,17 @@ public sealed class ConversationEngine
             ct);
     }
 
-    private async Task HandleMatchAsync(long chatId, Session session, string arg, CancellationToken ct)
+    private async Task HandleMatchAsync(
+        long chatId,
+        Session session,
+        string arg,
+        int? messageId,
+        CancellationToken ct)
     {
         var line = session.Lines[session.Cursor];
         if (arg == "new")
         {
+            await DeleteMessageIfKnownAsync(chatId, messageId, ct);
             await BeginNewDishAsync(chatId, session, line, ct);
             return;
         }
@@ -169,6 +184,7 @@ public sealed class ConversationEngine
             return;
         }
 
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
         _store.AddSynonym(id, line.Name);
         line.DishId = id;
         session.Phase = Phase.Idle;
@@ -198,7 +214,12 @@ public sealed class ConversationEngine
             ct);
     }
 
-    private async Task HandleIngredientsAsync(long chatId, Session session, string text, CancellationToken ct)
+    private async Task HandleIngredientsAsync(
+        long chatId,
+        Session session,
+        string text,
+        int? messageId,
+        CancellationToken ct)
     {
         var ingredients = IngredientTextParser.Parse(text);
         if (ingredients.Count == 0)
@@ -212,14 +233,48 @@ public sealed class ConversationEngine
         session.Phase = Phase.Idle;
         session.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct);
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
 
-    private async Task HandleSkipAsync(long chatId, Session session, CancellationToken ct)
+    private async Task HandleSkipAsync(
+        long chatId,
+        Session session,
+        int? messageId,
+        CancellationToken ct)
     {
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
         session.Lines.RemoveAt(session.Cursor);
+        session.SkippedCount++;
         session.Phase = Phase.Idle;
         await AdvanceAsync(chatId, session, ct);
     }
+
+    private async Task UpdatePlanStatusAsync(
+        long chatId,
+        Session session,
+        bool complete,
+        CancellationToken ct)
+    {
+        if (session.PlanStatusMessageId is not { } messageId) return;
+
+        var recognized = session.Lines.Count(line => line.DishId is not null);
+        var status = complete
+            ? session.SkippedCount == 0
+                ? $"Все блюда распознаны: {recognized}."
+                : $"Список обработан. Распознано блюд: {recognized}, пропущено: {session.SkippedCount}."
+            : $"Распознано блюд: {session.Lines.Count + session.SkippedCount}. " +
+              $"В базе: {recognized}, нужно уточнить: {session.Lines.Count - recognized}." +
+              (session.SkippedCount == 0 ? "" : $" Пропущено: {session.SkippedCount}.");
+
+        if (status == session.PlanStatusText) return;
+
+        await _messenger.EditMessageAsync(chatId, messageId, status, null, ct);
+        session.PlanStatusText = status;
+        SessionStorage.Save(_store, chatId, session);
+    }
+
+    private Task DeleteMessageIfKnownAsync(long chatId, int? messageId, CancellationToken ct)
+        => messageId is { } id ? _messenger.DeleteMessageAsync(chatId, id, ct) : Task.CompletedTask;
 
     private List<string> UnknownProducts(IEnumerable<Ingredient> ingredients)
         => ingredients
@@ -234,6 +289,7 @@ public sealed class ConversationEngine
         if (session.PendingProducts.Count > 0)
         {
             await AskNextCategoryAsync(chatId, session, ct);
+            await UpdatePlanStatusAsync(chatId, session, false, ct);
             return;
         }
 
@@ -308,7 +364,12 @@ public sealed class ConversationEngine
         await AfterCategoriesAsync(chatId, session, ct);
     }
 
-    private async Task HandleEditAsync(long chatId, Session session, string text, CancellationToken ct)
+    private async Task HandleEditAsync(
+        long chatId,
+        Session session,
+        string text,
+        int? messageId,
+        CancellationToken ct)
     {
         var ingredients = IngredientTextParser.Parse(text);
         if (ingredients.Count == 0)
@@ -330,10 +391,13 @@ public sealed class ConversationEngine
         session.EditDishId = null;
         session.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct);
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
 
     private async Task FinishAsync(long chatId, Session session, CancellationToken ct)
     {
+        await UpdatePlanStatusAsync(chatId, session, true, ct);
+
         var plan = new List<PlannedDish>();
         foreach (var line in session.Lines)
         {
@@ -455,6 +519,14 @@ public sealed class ConversationEngine
                 ChecklistKeyboard(checklist, index)))
             .ToList();
         var retainedPageCount = Math.Min(checklist.MessageIds.Count, currentPages.Count);
+
+        for (var index = checklist.MessageIds.Count - 1; index >= currentPages.Count; index--)
+        {
+            await _messenger.DeleteMessageAsync(chatId, checklist.MessageIds[index], ct);
+            checklist.MessageIds.RemoveAt(index);
+            SaveChecklist(chatId, checklist);
+        }
+
         for (var index = 0; index < retainedPageCount; index++)
         {
             var previous = previousPages[index];
@@ -470,13 +542,6 @@ public sealed class ConversationEngine
                     current.Text,
                     current.Keyboard,
                     ct);
-        }
-
-        for (var index = checklist.MessageIds.Count - 1; index >= currentPages.Count; index--)
-        {
-            await _messenger.DeleteMessageAsync(chatId, checklist.MessageIds[index], ct);
-            checklist.MessageIds.RemoveAt(index);
-            SaveChecklist(chatId, checklist);
         }
 
         for (var index = checklist.MessageIds.Count; index < currentPages.Count; index++)

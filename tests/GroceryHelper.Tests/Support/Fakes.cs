@@ -21,6 +21,7 @@ public sealed class FakeMessenger : IMessenger
     public List<int> EditedMessageIds { get; } = new();
     public List<int> EditedTextMessageIds { get; } = new();
     public List<int> DeletedMessageIds { get; } = new();
+    public List<(string Action, int MessageId)> MessageOperations { get; } = new();
     public Sent Last => Messages[^1];
 
     public Task<int> SendAsync(
@@ -41,6 +42,7 @@ public sealed class FakeMessenger : IMessenger
         CancellationToken ct = default)
     {
         EditedMessageIds.Add(messageId);
+        MessageOperations.Add(("edit_markup", messageId));
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
         if (index >= 0) Messages[index] = Messages[index] with { Keyboard = keyboard };
         return Task.CompletedTask;
@@ -54,6 +56,7 @@ public sealed class FakeMessenger : IMessenger
         CancellationToken ct = default)
     {
         EditedTextMessageIds.Add(messageId);
+        MessageOperations.Add(("edit_text", messageId));
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
         if (index >= 0) Messages[index] = Messages[index] with { Html = html, Keyboard = keyboard };
         return Task.CompletedTask;
@@ -62,6 +65,7 @@ public sealed class FakeMessenger : IMessenger
     public Task DeleteMessageAsync(long chatId, int messageId, CancellationToken ct = default)
     {
         DeletedMessageIds.Add(messageId);
+        MessageOperations.Add(("delete", messageId));
         return Task.CompletedTask;
     }
 

@@ -83,6 +83,7 @@ public sealed class BotService : BackgroundService
         string? text = null;
         string? data = null;
         int? callbackMessageId = null;
+        int? incomingMessageId = null;
         var isPrivate = false;
 
         if (update.Message?.Text is { } messageText)
@@ -90,6 +91,7 @@ public sealed class BotService : BackgroundService
             userId = update.Message.From?.Id;
             chatId = update.Message.Chat.Id;
             text = messageText;
+            incomingMessageId = update.Message.MessageId;
             isPrivate = update.Message.Chat.Type == ChatType.Private;
         }
         else if (update.CallbackQuery is { } callback)
@@ -119,7 +121,7 @@ public sealed class BotService : BackgroundService
                 await _bot.AnswerCallbackQuery(query.Id, cancellationToken: ct);
 
             if (text is not null)
-                await _controller.OnTextAsync(chatId, text, ct);
+                await _controller.OnTextAsync(chatId, text, ct, incomingMessageId);
             else if (data is not null)
                 await _controller.OnButtonAsync(chatId, data, ct, callbackMessageId);
         }

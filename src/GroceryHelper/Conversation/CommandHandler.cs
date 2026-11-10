@@ -1,5 +1,4 @@
 using System.Net;
-using System.Text;
 using GroceryHelper.Core;
 using GroceryHelper.Data;
 
@@ -123,16 +122,13 @@ public sealed class CommandHandler
     private async Task ShowCategoriesAsync(long chatId, CancellationToken ct)
     {
         var order = _store.GetCategoryOrder();
-        var body = new StringBuilder(
-            "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:\n\n");
-        for (var index = 0; index < order.Count; index++)
-            body.Append(index + 1).Append(". ").Append(Esc(order[index])).Append('\n');
-
+        const string body = "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:";
         var buttons = order
             .Select((name, index) => (name, index))
-            .Where(item => item.index > 0)
-            .Select(item => new Button($"⬆ {item.name}", $"cu:{item.index}"));
-        await Send(chatId, body.ToString().TrimEnd(), Buttons.Rows(buttons), ct);
+            .Select(item => new Button(
+                item.index == 0 ? $"✅ {item.name}" : $"⬆ {item.name}",
+                $"cu:{item.index}"));
+        await Send(chatId, body, Buttons.Rows(buttons), ct);
     }
 
     private async Task MoveCategoryUpAsync(long chatId, string argument, CancellationToken ct)

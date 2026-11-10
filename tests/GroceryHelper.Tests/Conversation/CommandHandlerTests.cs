@@ -77,15 +77,18 @@ public class CommandHandlerTests : IDisposable
     public async Task Categories_command_lists_order_and_up_button_moves_category()
     {
         await _bot.OnTextAsync(Chat, "/categories");
-        Assert.Contains("1. Фрукты", _messenger.Last.Html);
+        Assert.DoesNotContain("Фрукты", _messenger.Last.Html);
+        Assert.Contains("✅ Фрукты", _messenger.Last.ButtonTexts);
+        Assert.Contains("⬆ Овощи", _messenger.Last.ButtonTexts);
+        Assert.Contains("cu:0", _messenger.Last.ButtonData);
         Assert.Contains("cu:1", _messenger.Last.ButtonData);
-        Assert.DoesNotContain("cu:0", _messenger.Last.ButtonData);
 
         await _bot.OnButtonAsync(Chat, "cu:1");
 
         Assert.Equal("Овощи", _store.GetCategoryOrder()[0]);
         Assert.Equal("Фрукты", _store.GetCategoryOrder()[1]);
-        Assert.Contains("1. Овощи", _messenger.Last.Html);
+        Assert.DoesNotContain("Овощи", _messenger.Last.Html);
+        Assert.Contains("✅ Овощи", _messenger.Last.ButtonTexts);
     }
 
     [Fact]

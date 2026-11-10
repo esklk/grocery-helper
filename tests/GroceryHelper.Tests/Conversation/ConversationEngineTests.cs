@@ -25,7 +25,7 @@ public class ConversationEngineTests : IDisposable
 
         await _engine.OnTextAsync(Chat, "Обед\n1. Драники х2");
 
-        Assert.Contains("Распознано блюд: 1", _messenger.Messages[0].Html);
+        Assert.Contains("Все блюда распознаны: 1.", _messenger.Messages[0].Html);
         Assert.Contains("⏹ Картошка х8", _messenger.Last.ButtonTexts);
         Assert.Null(_store.LoadSession(Chat));
     }
@@ -37,11 +37,13 @@ public class ConversationEngineTests : IDisposable
         Assert.Contains("Новое блюдо", _messenger.Last.Html);
         Assert.Contains("введите продукты сами", _messenger.Last.Html);
 
-        await _engine.OnTextAsync(Chat, "Картошка 2");
+        await _engine.OnTextAsync(Chat, "Картошка 2", messageId: 42);
+        Assert.Contains(42, _messenger.DeletedMessageIds);
         Assert.Contains("c:1", _messenger.Last.ButtonData);
 
         await _engine.OnButtonAsync(Chat, "c:1");
 
+        Assert.Contains("Все блюда распознаны: 1.", _messenger.Messages[0].Html);
         Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
         Assert.Equal("Овощи", _store.GetProductCategory("Картошка"));
         Assert.Equal("Картошка",
@@ -74,6 +76,7 @@ public class ConversationEngineTests : IDisposable
 
         var prompt = _messenger.Last;
         var promptMessageCount = _messenger.Messages.Count;
+        _messenger.EditedTextMessageIds.Clear();
         await _engine.OnButtonAsync(Chat, "c:1", prompt.MessageId);
 
         Assert.Equal(promptMessageCount, _messenger.Messages.Count);
@@ -106,10 +109,12 @@ public class ConversationEngineTests : IDisposable
         _store.SetProductCategory("Рис", "Крупы");
 
         await _engine.OnTextAsync(Chat, "Паэлья с курицей х3");
-        Assert.Contains($"m:{id}", _messenger.Last.ButtonData);
-        Assert.Contains("m:new", _messenger.Last.ButtonData);
+        var prompt = _messenger.Last;
+        Assert.Contains($"m:{id}", prompt.ButtonData);
+        Assert.Contains("m:new", prompt.ButtonData);
 
-        await _engine.OnButtonAsync(Chat, $"m:{id}");
+        await _engine.OnButtonAsync(Chat, $"m:{id}", prompt.MessageId);
+        Assert.Contains(prompt.MessageId, _messenger.DeletedMessageIds);
         Assert.Contains("⏹ Рис (Паэлья с курицей и овощами х3)", _messenger.Last.ButtonTexts);
 
         var before = _messenger.Messages.Count;
@@ -119,13 +124,15 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task Choosing_new_dish_from_suggestions_starts_ingredient_entry()
+    public async Task Choosing_new_dish_from_suggestions_deletes_prompt_and_starts_ingredient_entry()
     {
         var id = _store.SaveDish(null, "Паэлья с курицей и овощами", Array.Empty<Ingredient>());
 
         await _engine.OnTextAsync(Chat, "Паэлья с курицей");
-        await _engine.OnButtonAsync(Chat, "m:new");
+        var prompt = _messenger.Last;
+        await _engine.OnButtonAsync(Chat, "m:new", prompt.MessageId);
 
+        Assert.Contains(prompt.MessageId, _messenger.DeletedMessageIds);
         Assert.Contains("Новое блюдо", _messenger.Last.Html);
         Assert.Single(_store.ListDishes(null));
         Assert.NotEqual(0, id);
@@ -139,7 +146,7 @@ public class ConversationEngineTests : IDisposable
 
         await _engine.OnTextAsync(Chat, "Ножки/Мясо х2");
 
-        Assert.Contains("Распознано блюд: 2", _messenger.Messages[0].Html);
+        Assert.Contains("Все блюда распознаны: 2.", _messenger.Messages[0].Html);
         Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
         Assert.Contains("⏹ Гречка х4", _messenger.Last.ButtonTexts);
     }
@@ -148,10 +155,13 @@ public class ConversationEngineTests : IDisposable
     public async Task Skip_removes_the_dish_and_empty_plan_reports_empty_list()
     {
         await _engine.OnTextAsync(Chat, "привет");
-        Assert.Contains("skip", _messenger.Last.ButtonData);
+        var prompt = _messenger.Last;
+        Assert.Contains("skip", prompt.ButtonData);
 
-        await _engine.OnButtonAsync(Chat, "skip");
+        await _engine.OnButtonAsync(Chat, "skip", prompt.MessageId);
 
+        Assert.Contains(prompt.MessageId, _messenger.DeletedMessageIds);
+        Assert.Contains("Распознано блюд: 0, пропущено: 1", _messenger.Messages[0].Html);
         Assert.Equal("Список пуст.", _messenger.Last.Html);
         Assert.Null(_store.LoadSession(Chat));
         Assert.Empty(_store.ListDishes(null));
@@ -173,6 +183,17 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "что-то ещё");
 
         Assert.Contains("кнопк", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Invalid_ingredient_text_is_not_deleted()
+    {
+        await _engine.OnTextAsync(Chat, "Драники");
+
+        await _engine.OnTextAsync(Chat, "   ", messageId: 42);
+
+        Assert.DoesNotContain(42, _messenger.DeletedMessageIds);
+        Assert.Contains("Не увидел ни одного продукта", _messenger.Last.Html);
     }
 
     [Fact]
@@ -329,9 +350,13 @@ public class ConversationEngineTests : IDisposable
         var hideData = _messenger.Messages
             .Single(message => message.MessageId == firstPage.MessageId)
             .ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        _messenger.MessageOperations.Clear();
         await _engine.OnButtonAsync(Chat, hideData, firstPage.MessageId);
 
         Assert.Contains(originalSecondPage.MessageId, _messenger.DeletedMessageIds);
+        Assert.Equal(
+            new[] { ("delete", originalSecondPage.MessageId), ("edit_text", firstPage.MessageId) },
+            _messenger.MessageOperations);
         Assert.Contains("Список:", _messenger.Messages.Single(message => message.MessageId == firstPage.MessageId).Html);
         await _engine.OnButtonAsync(Chat, itemData, originalSecondPage.MessageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);

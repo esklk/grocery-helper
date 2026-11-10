@@ -15,9 +15,9 @@ Deploy Grocery Helper to Azure and automatically publish each commit pushed to
 - **Azure Files** mounted at `/data` persists the SQLite database across container
   revisions and restarts. Set `Database__Path=/data/grocery.db`.
 - Run exactly one replica (`minReplicas=1`, `maxReplicas=1`) to avoid competing
-  Telegram pollers and concurrent SQLite access. Keep the app in single-revision
-  mode. During a deployment, temporarily scale the app to zero before replacing
-  the image, then return it to one replica. A short polling interruption is
+  Telegram pollers and concurrent SQLite access. Use multiple-revision mode so
+  the deployment workflow can deactivate the old revision before activating the
+  new one. This temporarily takes polling to zero; a short interruption is
   acceptable and avoids overlapping pollers.
 - **GitHub Actions with Azure workload identity federation (OIDC)** builds and
   pushes the image, then updates the Container App. No Azure client secret is
@@ -49,10 +49,10 @@ container deployment.
    environment, and Container App. Configure the app's managed identity for ACR
    image pulls and mount the file share at `/data`. Keep application secrets out
    of Bicep source and deployment outputs.
-2. **Configure the worker.** Set no external ingress, one replica, single-revision
-   mode, persistent volume mounting, database path, and the required Telegram
-   secrets. Configure startup/log monitoring. The deployment workflow should
-   scale to zero before changing the image and restore one replica afterward, so
+2. **Configure the worker.** Set no external ingress, one replica,
+   multiple-revision mode, persistent volume mounting, database path, and the
+   required Telegram secrets. Configure startup/log monitoring. The deployment
+   workflow should deactivate the old revision before activating the new one, so
    two Telegram pollers never run against the same bot token.
 3. **Set up GitHub-to-Azure OIDC.** Create a federated identity credential scoped
    to this repository's `main` branch. Grant it only the permissions needed to
@@ -62,9 +62,10 @@ container deployment.
 4. **Add `.github/workflows/deploy-azure.yml`.** Trigger on pushes to `main` and
    support `workflow_dispatch` for recovery. Grant `contents: read` and
    `id-token: write`. Run tests, build the Docker image, authenticate to Azure
-   with OIDC, push a SHA-tagged image to ACR, scale the app to zero, update the
-   Container App to that exact image, restore one replica, and wait for the new
-   revision to become healthy. Do not deploy pull requests or arbitrary branches.
+   with OIDC, push a SHA-tagged image to ACR, deactivate the active revision,
+   update the Container App to that exact image, and wait for the new revision to
+   become healthy. If deployment fails, reactivate the previous revision. Do not
+   deploy pull requests or arbitrary branches.
 5. **Update documentation.** Replace the App Service sample in `README.md` with
    the one-time Azure bootstrap/configuration steps, required GitHub variables,
    deployment behavior, secret setup, persistence, backup, and restore procedure.
@@ -90,11 +91,10 @@ container deployment.
 
 ## Operational considerations
 
-- Container Apps must keep one replica running during normal operation; do not
-  leave the steady-state minimum at zero, or the bot will stop polling.
-- A deployment deliberately pauses polling while scaled to zero. This brief
-  interruption is acceptable and is simpler than coordinating overlapping
-  revisions or pollers.
+- Container Apps must keep one replica running during normal operation.
+- A deployment deliberately pauses polling by deactivating the old revision
+  before starting the new one. This brief interruption is acceptable and avoids
+  overlapping pollers; failed deployments reactivate the prior revision.
 - SQLite on Azure Files is a single-instance compromise, not a scale-out database.
   Test file locking and migration behavior on the actual Azure mount. For
   stronger database guarantees or future replicas, plan a separate persistence

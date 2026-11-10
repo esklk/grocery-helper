@@ -62,26 +62,59 @@ docker run -d --name grocery-helper --restart unless-stopped \
 
 ## Azure
 
-Справочные команды для App Service на Linux с тарифом B1 и образом в Azure Container Registry.
-Проверьте синтаксис по актуальной документации Azure CLI. Для приватного ACR настройте pull-доступ
-веб-приложения к реестру до запуска контейнера.
+Приложение использует Telegram long polling и не открывает HTTP-порт, поэтому оно развёртывается
+как worker в Azure Container Apps без ingress. ACR хранит Docker-образы; Azure Files монтируется
+в `/data` для сохранения SQLite между перезапусками. Используется одна реплика, чтобы не запускать
+несколько poller-ов. При деплое workflow сначала деактивирует прежнюю ревизию, затем запускает
+новую; polling кратковременно приостанавливается.
+
+Однократное создание ресурсов требует Azure CLI, выбранной подписки и прав на создание ресурсов
+и role assignments. Скрипт зарегистрирует необходимые Azure resource providers, создаст resource
+group, ACR, Storage account, Container Apps environment и начальный образ. Эти ресурсы могут
+создавать расходы в Azure.
 
 ```bash
-az group create -n grocery-rg -l westeurope
-az acr create -g grocery-rg -n <acrname> --sku Basic
-az acr build -r <acrname> -t grocery-helper:latest .
-az appservice plan create -g grocery-rg -n grocery-plan --is-linux --sku B1
-az webapp create -g grocery-rg -p grocery-plan -n <appname> \
-  --container-image-name <acrname>.azurecr.io/grocery-helper:latest
-az webapp config appsettings set -g grocery-rg -n <appname> --settings \
-  WEBSITES_ENABLE_APP_SERVICE_STORAGE=true Database__Path=/home/grocery.db \
-  Telegram__Token='<ваш-токен>' Telegram__EnrollmentPin='<ваш-общий-pin>'
+export AZURE_RESOURCE_GROUP='grocery-helper-rg'
+export AZURE_LOCATION='westeurope'
+bash infra/azure/bootstrap.sh
 ```
 
-Перед использованием проверьте, что приложение пишет в `/home/grocery.db` и база сохраняется
-после перезапуска (`az webapp restart`). SQLite запускается с `journal_mode=DELETE`, поскольку WAL
-может быть ненадёжен на сетевых томах. Недельная копия в Telegram — дополнительная страховка,
-а не замена проверенной резервной копии.
+До запуска реплики сохраните токен и PIN в Container Apps secrets и подключите их к переменным
+окружения. Ввод через `read -s` не отображает значения и не сохраняет их в shell history:
+
+```bash
+read -r -s -p 'Telegram bot token: ' TELEGRAM_TOKEN; printf '\n'
+read -r -s -p 'Enrollment PIN: ' ENROLLMENT_PIN; printf '\n'
+az containerapp secret set -g "$AZURE_RESOURCE_GROUP" -n grocery-helper \
+  --secrets "telegram-token=$TELEGRAM_TOKEN" "enrollment-pin=$ENROLLMENT_PIN"
+az containerapp update -g "$AZURE_RESOURCE_GROUP" -n grocery-helper \
+  --set-env-vars \
+    'Telegram__Token=secretref:telegram-token' \
+    'Telegram__EnrollmentPin=secretref:enrollment-pin' \
+    'Database__Path=/data/grocery.db' \
+  --min-replicas 1 --max-replicas 1
+unset TELEGRAM_TOKEN ENROLLMENT_PIN
+```
+
+Для автоматического деплоя добавьте GitHub-to-Azure OIDC identity и repository variables:
+
+```bash
+export AZURE_RESOURCE_GROUP='grocery-helper-rg'
+bash infra/azure/configure-github-oidc.sh
+```
+
+Скрипт создаёт federated credential только для `main`, назначает права на push в ACR и обновление
+Container App, затем записывает необходимые несекретные значения через `gh`. Он не создаёт
+client secret. После этого каждый push в `main` запускает тесты, собирает образ с тегом commit SHA,
+публикует его и обновляет Container App. Во время замены workflow деактивирует предыдущую ревизию,
+а после запуска проверяет новую. При ошибке деплоя он пытается снова активировать предыдущую
+ревизию. Workflow можно вручную запустить только для `main`.
+
+SQLite остаётся на Azure Files с `journal_mode=DELETE` и одной репликой; проверьте работу SQLite
+на Azure mount при первом запуске. Отдельная Azure-копия базы пока не настраивается: `/backup`
+отправляет копию в Telegram подключённым пользователям и служит текущим способом восстановления.
+Для LLM при необходимости добавьте `Llm__Url`, `Llm__ApiKey` и остальные настройки как Container
+Apps secrets и переменные окружения, а не в GitHub workflow.
 
 ## Перенос на другой хостинг
 

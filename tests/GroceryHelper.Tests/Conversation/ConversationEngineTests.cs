@@ -240,6 +240,29 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Checklist_does_not_edit_a_page_whose_keyboard_is_unchanged()
+    {
+        var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
+            .Select(index => new Ingredient($"Продукт {index:00}", 1m))
+            .ToArray();
+        _store.SaveDish(null, "Большое блюдо", ingredients);
+        foreach (var ingredient in ingredients)
+            _store.SetProductCategory(ingredient.Product, "Овощи");
+
+        await _engine.OnTextAsync(Chat, "Большое блюдо");
+
+        var pages = _messenger.Messages.Skip(1).ToList();
+        var lastItemOnFirstPage = pages[0].ButtonData.Last();
+        var onlyItemOnSecondPage = pages[1].ButtonData.Single();
+        await _engine.OnButtonAsync(Chat, onlyItemOnSecondPage, pages[1].MessageId);
+        _messenger.EditedMessageIds.Clear();
+
+        await _engine.OnButtonAsync(Chat, lastItemOnFirstPage, pages[0].MessageId);
+
+        Assert.Equal(new[] { pages[0].MessageId }, _messenger.EditedMessageIds);
+    }
+
+    [Fact]
     public async Task Checklist_callbacks_from_replaced_lists_are_rejected()
     {
         _store.SaveDish(null, "Картошка", new[] { new Ingredient("Картошка", 1m) });

@@ -384,15 +384,19 @@ public sealed class ConversationEngine
             return;
         }
 
+        var previousKeyboards = Enumerable.Range(0, checklist.MessageIds.Count)
+            .Select(index => ChecklistKeyboard(checklist, index))
+            .ToList();
         item.Checked = !item.Checked;
         SaveChecklist(chatId, checklist);
 
         for (var index = 0; index < checklist.MessageIds.Count; index++)
-            await _messenger.EditReplyMarkupAsync(
-                chatId,
-                checklist.MessageIds[index],
-                ChecklistKeyboard(checklist, index),
-                ct);
+        {
+            var keyboard = ChecklistKeyboard(checklist, index);
+            if (SameKeyboard(previousKeyboards[index], keyboard)) continue;
+
+            await _messenger.EditReplyMarkupAsync(chatId, checklist.MessageIds[index], keyboard, ct);
+        }
     }
 
     private ShoppingChecklist? LoadChecklist(long chatId)
@@ -428,6 +432,12 @@ public sealed class ConversationEngine
             .Chunk(1)
             .Select(row => (IReadOnlyList<Button>)row.ToList())
             .ToList();
+
+    private static bool SameKeyboard(
+        IReadOnlyList<IReadOnlyList<Button>> left,
+        IReadOnlyList<IReadOnlyList<Button>> right)
+        => left.Count == right.Count &&
+           left.Zip(right).All(rows => rows.First.SequenceEqual(rows.Second));
 
     private async Task Send(
         long chatId,

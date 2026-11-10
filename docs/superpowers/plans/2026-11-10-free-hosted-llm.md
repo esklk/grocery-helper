@@ -140,9 +140,15 @@ scratch directory outside the repo, so nothing is committed and no key can leak 
      one per line.
    - Copy the prompt text verbatim into `$WORK/prompt_ingredients.txt`. Do not paraphrase.
 2. **Prepare the test sets.**
-   - `dishes.txt` and `products.txt` from the human. If absent, propose 15 common Russian dishes (борщ, плов,
-     оливье, сырники, гречка с курицей, ...) and 25 products (сметана, куриные ножки, картофель, ...), and ask the
-     human to confirm before running.
+   - Build `dishes.txt` and `products.txt` from the real samples in
+     [Appendix: sample inputs](#appendix-sample-inputs). They are raw weekly-plan text, so normalize them the way
+     the app does before testing (read `Core/ListParser.cs` and `Core/IngredientTextParser.cs` and mirror their
+     rules): drop meal headers (Завтрак, Обед, Ужин), numbering and the `х N` / `Х N` multiplier, trim whitespace,
+     deduplicate case-insensitively, and keep one dish or product per line. Where a line holds two dishes or
+     alternatives (for example «Бифстроганов с пюре и паэлья с курицей», «Гранола с молоком/греческим йогуртом»),
+     test it as the app would receive it (the whole line) and do not split it. Keep misspellings, trailing
+     question marks and quantity suffixes as they appear in the appendix, since they reflect real input. Show the
+     normalized files to the human before running.
    - For the products, the human or agent fills `$WORK/products_expected.tsv` as `product<TAB>expected category`,
      using only names from `categories.txt`. Mark ambiguous products in a third column and exclude them from the
      accuracy score. The human must confirm this file, because it is the ground truth.
@@ -203,3 +209,160 @@ After choosing, run the app locally with `Llm__Url`, `Llm__ApiKey` and `Llm__Mod
 (plus `Telegram__Token` and `Telegram__EnrollmentPin` from a test bot) and add a new dish in Telegram. This confirms
 the real client, parser and timeout behave with the chosen provider. It is also the only check that exercises
 `LlmResponseParser` on real output. A human must do this step because it needs the Telegram account.
+
+## Appendix: sample inputs
+
+Raw text exactly as supplied by the owner, including meal headers, numbering, `х N` multipliers, typos
+(«Лолось», «Шнитке») and quantity notes. Normalize per Runbook Step 2. These are test data only.
+
+### Sample dishes (two weekly plans)
+
+Plan A:
+
+```text
+Завтрак
+1. Бутерброд с авокадо и солёным лососем х3
+2. Гранола с молоком/греческим йогуртом х2
+3. Хот дог х2
+
+Обед
+1. Гречка с мексиканской смесью и колбасками х3
+2. Карбонара х2
+3. Рис с рыбой (палтус?) х2
+
+Ужин
+1. Онигири с запеченым лососем х2
+2. Бурито с тунцом х2
+3. Сырники с маскарпоне и джемом х3
+```
+
+Plan B:
+
+```text
+Гранола с молоком х2
+Тост с тунцом из Джо х2
+Скрэмбл с беконом и чесночным хлебом х3
+
+Обед 
+Бифстроганов с пюре и паэлья с курицей х3
+Колбаски с гречкой и салатом Х2
+Паста с мидиями Х2
+
+Ужин 
+Ленивые вареники х2
+Цезарь сэндвичХ2
+Пирог со шпинатом и лососем / мясной Х3
+```
+
+### Sample products (two shopping lists)
+
+List A:
+
+```text
+Авокадо 
+Колбаска
+Творожный сыр
+Творог 
+Маскарпоне 
+Тесто для пиццы готовое 
+Томатная паста 
+Черри 
+Базилик 
+Прошутто 
+Колбаски 
+Помидоры 
+Огурцы 
+Сметана
+Картошка 
+Груши 3
+Яблоки 3
+Бананы 
+Ананас 
+Печенье детское
+Кукурузные палочки 
+Малина
+Абрикосы
+Сок штуки 6
+Б/а вино штуки 6
+Виноград 
+Кексик или маффин
+Кефир 
+Яблоки на шарлотку 
+Манка 
+Овсянка
+```
+
+List B:
+
+```text
+Гранола 
+Молоко 2
+Хлеб ржаной 
+Тунец в собственном х2
+Майонез 
+Лимон 
+Маринованные огурцы 
+Лук шалот 
+Авокадо 2
+Песто
+Яйца 
+Сыр 
+Бекон 
+Перец 2
+Чесночный хлеб х3
+Говядина 
+Картошка 
+Шампиньоны 
+Лук 4
+Сливки х3
+Курица бедро 
+Мексиканская смесь 
+Рис 
+Колбаски 
+Гречка
+Помидор 5
+Огурец 2
+Паста 
+Мидии 
+Чеснок 
+Петрушка 
+Пармезан
+Манго 2 
+Бананчики 
+Кондиционер 
+Капсулы
+Творог
+Джем 
+Сметана 
+ Куриная грудка (1 шт.)
+ Луковый порошок (1 ст. л. и 1 ч. л.)
+ Копченая паприка (1 ст. л. и 1 ч. л.)
+ Хлебные крошки (2 стакана)
+ Петрушка (1 ст. л. для крошек и 1 ст. л. свежей для соуса)
+ Лимон (для 1 ст. л. сока и 2 ст. л. цедры)
+Цезарь приправа 
+ Сыр Пармезан (1/3 стакана и дополнительно для подачи)
+ Салат-латук (2 стакана)
+ Хлеб (3 буханки)
+ Сливочное масло (3 ст. л.)
+Тесто для пирога х2
+Лолось 
+Шнитке 
+Фарш маленький 
+Морковь
+Зелень 
+Что то сладенькое
+```
+
+### Notes for the agent and the human
+
+- The category test receives a product name only. Strip quantities and units the way `IngredientTextParser` would
+  (for example «Груши 3» becomes «Груши», «Петрушка (1 ст. л. ...)» becomes «Петрушка»). Compare the parser's output,
+  not guesses.
+- Edge cases to expect in scoring, and to mark ambiguous in `products_expected.tsv`, not to count as model errors:
+  non-food items («Кондиционер», «Капсулы»), vague entries («Что то сладенькое», «Зелень»), a likely typo
+  («Шнитке», «Лолось» probably means «Лосось»), «Б/а вино», and «Кексик или маффин». The model's handling of the
+  clear typos is still worth reporting separately, because the real app receives them.
+- Duplicates across lists («Авокадо», «Творог», «Сметана», «Картошка», «Колбаски») are tested once after
+  normalization.
+- Unit and category ground truth are the human's call (Runbook Step 2). Do not infer categories for the human.

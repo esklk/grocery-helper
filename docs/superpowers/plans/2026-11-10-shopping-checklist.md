@@ -14,9 +14,9 @@ let the user mark products as collected.
 - Render each product as an inline keyboard row with an unchecked box, for example:
 
   ```text
-  ☐ Картошка х2 + 500 г + ещё в: суп
-  ☐ Молоко 0,5 л
-  ☐ Чеснок (борщ х2)
+  ⏹ Картошка х2 + 500 г + ещё в: суп
+  ⏹ Молоко 0,5 л
+  ⏹ Чеснок (борщ х2)
   ```
 
 - Tapping a product changes its button to `☑`; tapping it again unchecks it. The list
@@ -50,6 +50,6 @@ let the user mark products as collected.
 
 ## Design note
 
-Static `☐` characters in message text are easy to print but are not interactive in Telegram.
+Static `⏹` characters in message text are easy to print but are not interactive in Telegram.
 Inline keyboard buttons can be tapped and toggled, which matches the requested behavior.
 They require more implementation work and must be paginated to keep the keyboard usable.

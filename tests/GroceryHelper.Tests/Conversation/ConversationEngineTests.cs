@@ -26,7 +26,7 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "Обед\n1. Драники х2");
 
         Assert.Contains("Распознано блюд: 1", _messenger.Messages[0].Html);
-        Assert.Contains("☐ Картошка х8", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Картошка х8", _messenger.Last.ButtonTexts);
         Assert.Null(_store.LoadSession(Chat));
     }
 
@@ -42,7 +42,7 @@ public class ConversationEngineTests : IDisposable
 
         await _engine.OnButtonAsync(Chat, "c:1");
 
-        Assert.Contains("☐ Картошка х4", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
         Assert.Equal("Овощи", _store.GetProductCategory("Картошка"));
         Assert.Equal("Картошка",
             Assert.Single(_store.GetDish(Assert.Single(_store.ListDishes(null)).Id)!.Ingredients).Product);
@@ -93,7 +93,7 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "Драники");
         await _engine.OnTextAsync(Chat, "Картошка 2");
 
-        Assert.Contains("☐ Картошка х4", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
     }
 
     [Fact]
@@ -110,12 +110,12 @@ public class ConversationEngineTests : IDisposable
         Assert.Contains("m:new", _messenger.Last.ButtonData);
 
         await _engine.OnButtonAsync(Chat, $"m:{id}");
-        Assert.Contains("☐ Рис (Паэлья с курицей и овощами х3)", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Рис (Паэлья с курицей и овощами х3)", _messenger.Last.ButtonTexts);
 
         var before = _messenger.Messages.Count;
         await _engine.OnTextAsync(Chat, "Паэлья с курицей");
         Assert.Null(_messenger.Messages[before].Keyboard);
-        Assert.Contains("☐ Рис", Assert.Single(_messenger.Last.ButtonTexts));
+        Assert.Contains("⏹ Рис", Assert.Single(_messenger.Last.ButtonTexts));
     }
 
     [Fact]
@@ -140,8 +140,8 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "Ножки/Мясо х2");
 
         Assert.Contains("Распознано блюд: 2", _messenger.Messages[0].Html);
-        Assert.Contains("☐ Картошка х4", _messenger.Last.ButtonTexts);
-        Assert.Contains("☐ Гречка х4", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Гречка х4", _messenger.Last.ButtonTexts);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public class ConversationEngineTests : IDisposable
         await restarted.OnTextAsync(Chat, "Картошка 2");
         await restarted.OnButtonAsync(Chat, "c:1");
 
-        Assert.Contains("☐ Картошка х4", _messenger.Last.ButtonTexts);
+        Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
     }
 
     [Fact]
@@ -208,14 +208,14 @@ public class ConversationEngineTests : IDisposable
 
         var initial = _messenger.Last;
         var originalTexts = initial.ButtonTexts.ToList();
-        Assert.Equal(new[] { "☐ Капуста х2", "☐ Картошка х2", "☐ Молоко х2" }, originalTexts);
+        Assert.Equal(new[] { "⏹ Капуста х2", "⏹ Картошка х2", "⏹ Молоко х2" }, originalTexts);
         var potatoData = initial.ButtonData.ElementAt(1);
 
         await _engine.OnButtonAsync(Chat, potatoData, initial.MessageId);
 
         var afterCheck = _messenger.Messages.Single(message => message.MessageId == initial.MessageId);
         Assert.Equal(
-            new[] { "☐ Капуста х2", "☐ Молоко х2", "☑ Картошка х2" },
+            new[] { "⏹ Капуста х2", "⏹ Молоко х2", "☑ Картошка х2" },
             afterCheck.ButtonTexts);
         Assert.Equal(new[] { initial.MessageId }, _messenger.EditedMessageIds);
 

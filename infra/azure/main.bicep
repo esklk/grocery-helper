@@ -4,6 +4,23 @@ param location string = resourceGroup().location
 @description('Initial container image. Leave empty to provision dependencies before bootstrapping the image.')
 param containerImage string = ''
 
+@secure()
+@description('Telegram bot token. Leave empty only for the bootstrap deployment; any later deployment must pass it, otherwise the app loses its secret.')
+param telegramToken string = ''
+
+@secure()
+@description('Telegram enrollment PIN. Leave empty only for the bootstrap deployment; any later deployment must pass it.')
+param enrollmentPin string = ''
+
+var appSecrets = concat(
+  empty(telegramToken) ? [] : [{ name: 'telegram-token', value: telegramToken }],
+  empty(enrollmentPin) ? [] : [{ name: 'enrollment-pin', value: enrollmentPin }]
+)
+var appSecretEnv = concat(
+  empty(telegramToken) ? [] : [{ name: 'Telegram__Token', secretRef: 'telegram-token' }],
+  empty(enrollmentPin) ? [] : [{ name: 'Telegram__EnrollmentPin', secretRef: 'enrollment-pin' }]
+)
+
 var suffix = take(uniqueString(subscription().id, resourceGroup().id), 12)
 var registryName = 'gh${suffix}'
 var storageAccountName = 'ghdata${suffix}'
@@ -105,14 +122,14 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
   properties: {
     managedEnvironmentId: environment.id
     configuration: {
-      activeRevisionsMode: 'Multiple'
+      activeRevisionsMode: 'Single'
       registries: [
         {
           server: registry.properties.loginServer
           identity: imageIdentity.id
         }
       ]
-      secrets: []
+      secrets: appSecrets
     }
     template: {
       containers: [
@@ -123,12 +140,15 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
             cpu: json('0.25')
             memory: '0.5Gi'
           }
-          env: [
-            {
-              name: 'Database__Path'
-              value: '/data/grocery.db'
-            }
-          ]
+          env: concat(
+            [
+              {
+                name: 'Database__Path'
+                value: '/data/grocery.db'
+              }
+            ],
+            appSecretEnv
+          )
           volumeMounts: [
             {
               volumeName: 'grocery-data'
@@ -138,7 +158,7 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
         }
       ]
       scale: {
-        minReplicas: 0
+        minReplicas: 1
         maxReplicas: 1
       }
       volumes: [
@@ -146,6 +166,9 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
           name: 'grocery-data'
           storageName: environmentStorage.name
           storageType: 'AzureFile'
+          // SQLite on SMB: byte-range locks are unreliable and yield "database is locked".
+          // Safe because maxReplicas is 1 (single writer).
+          mountOptions: 'nobrl,cache=none,nosharesock'
         }
       ]
     }

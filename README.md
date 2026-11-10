@@ -114,7 +114,7 @@ bash infra/azure/configure-github-oidc.sh
 
 Скрипт создаёт federated credential только для `main`, назначает права на push в ACR и обновление
 Container App, затем записывает необходимые несекретные значения через `gh`. Он не создаёт
-client secret. После этого на каждый push и pull request запускается workflow `CI` (юнит-тесты). Релиз запускается вручную: Actions → `Release` → Run workflow, где выбираются `bump` (patch/minor/major) и `deploy`. Workflow вычисляет следующую semver-версию по последнему git-тегу `vX.Y.Z` (первый релиз — `0.0.1` и т. д.), прогоняет тесты, публикует образ в ACR с тегами `X.Y.Z` и `latest`, создаёт тег и GitHub Release и, если `deploy` включён, деплоит эту версию. Откат или повторный деплой готовой версии: Actions → `Deploy to Azure` → Run workflow с указанием `version`. Во время замены workflow
+client secret. После этого на каждый push и pull request запускается workflow `CI` (юнит-тесты). Релиз запускается вручную: Actions → `Release` → Run workflow, где выбираются `bump` (patch/minor/major) и `deploy`. Workflow вычисляет следующую semver-версию по последнему git-тегу `vX.Y.Z` (первый релиз — `0.0.1` и т. д.), прогоняет тесты, публикует образ в ACR с тегами `X.Y.Z` и `latest`, создаёт тег и GitHub Release и, если `deploy` включён, деплоит эту версию. Откат или повторный деплой готовой версии: Actions → `Deploy specific version` → Run workflow с указанием `version`. Во время замены workflow
 деактивирует предыдущую ревизию, а после запуска проверяет новую. При ошибке деплоя он пытается снова
 активировать предыдущую ревизию. Деплой можно запустить только для `main`.
 

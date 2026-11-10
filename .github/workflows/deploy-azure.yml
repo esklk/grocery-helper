@@ -1,7 +1,7 @@
-name: Deploy to Azure
+name: Deploy specific version
 
 # Manual deploy / rollback of an already released version:
-# Actions -> Deploy to Azure -> Run workflow. Releases are created by the "Release" workflow.
+# Actions -> Deploy specific version -> Run workflow. Releases are created by the "Release" workflow.
 on:
   workflow_dispatch:
     inputs:

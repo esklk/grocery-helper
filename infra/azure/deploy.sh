@@ -72,6 +72,25 @@ for revision in "${previous_revisions[@]}"; do
     --output none
 done
 
+# Deactivation is asynchronous: the old replica keeps running (and polling Telegram / writing the
+# SQLite file) until the revision reports inactive. Wait so two instances never overlap.
+for revision in "${previous_revisions[@]}"; do
+  for attempt in {1..36}; do
+    is_active="$(az containerapp revision show \
+      --name "$app_name" \
+      --resource-group "$resource_group" \
+      --revision "$revision" \
+      --query properties.active \
+      --output tsv 2>/dev/null || true)"
+    [[ "$is_active" != "true" ]] && break
+    sleep 5
+  done
+  if [[ "$is_active" == "true" ]]; then
+    echo "Revision $revision is still active after deactivation; refusing to start a second instance." >&2
+    exit 1
+  fi
+done
+
 az containerapp update \
   --name "$app_name" \
   --resource-group "$resource_group" \

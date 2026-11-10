@@ -1,13 +1,13 @@
 name: Deploy to Azure
 
-# Manual deployment: Actions -> Deploy to Azure -> Run workflow.
-# Deploys an image already published by the "Build image" workflow.
+# Manual deploy / rollback of an already released version:
+# Actions -> Deploy to Azure -> Run workflow. Releases are created by the "Release" workflow.
 on:
   workflow_dispatch:
     inputs:
-      image_tag:
-        description: Image tag (commit SHA) to deploy. Empty = the newest image published by Build image.
-        required: false
+      version:
+        description: Version to deploy, e.g. 1.2.3 (must already exist in ACR).
+        required: true
         type: string
 
 permissions:
@@ -25,6 +25,12 @@ jobs:
       contents: read
       id-token: write
     steps:
+      - name: Validate version
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Version must look like 1.2.3." >&2; exit 1; }
+        env:
+          VERSION: ${{ inputs.version }}
+
       - name: Check out source
         uses: actions/checkout@v4
 
@@ -38,27 +44,15 @@ jobs:
       - name: Install Container Apps CLI extension
         run: az extension add --name containerapp --upgrade
 
-      - name: Resolve the image tag
-        id: image
+      - name: Verify the image exists
         run: |
-          if [[ -z "$REQUESTED_TAG" ]]; then
-            # Newest commit-SHA tag; ignores the 'bootstrap' tag.
-            REQUESTED_TAG="$(az acr repository show-tags \
-              --name "$AZURE_ACR_NAME" \
-              --repository grocery-helper \
-              --orderby time_desc \
-              --output tsv | grep -E '^[0-9a-f]{40}$' | head -n 1 || true)"
-            [[ -n "$REQUESTED_TAG" ]] || { echo "No published image found in ACR; wait for 'Build image' to finish." >&2; exit 1; }
-          fi
           az acr repository show \
             --name "$AZURE_ACR_NAME" \
-            --image "grocery-helper:${REQUESTED_TAG}" \
-            --output none || { echo "Image grocery-helper:${REQUESTED_TAG} not found in ACR." >&2; exit 1; }
-          echo "Deploying grocery-helper:${REQUESTED_TAG}"
-          echo "tag=${REQUESTED_TAG}" >> "$GITHUB_OUTPUT"
+            --image "grocery-helper:${VERSION}" \
+            --output none || { echo "Image grocery-helper:${VERSION} not found in ACR." >&2; exit 1; }
         env:
           AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
-          REQUESTED_TAG: ${{ inputs.image_tag }}
+          VERSION: ${{ inputs.version }}
 
       - name: Deploy image
         run: bash infra/azure/deploy.sh
@@ -66,4 +60,4 @@ jobs:
           AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
           AZURE_CONTAINER_APP_NAME: ${{ vars.AZURE_CONTAINER_APP_NAME }}
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
-          IMAGE_TAG: ${{ steps.image.outputs.tag }}
+          IMAGE_TAG: ${{ inputs.version }}

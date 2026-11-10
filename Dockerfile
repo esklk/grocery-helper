@@ -5,7 +5,8 @@ COPY src/GroceryHelper/GroceryHelper.csproj src/GroceryHelper/
 COPY tests/GroceryHelper.Tests/GroceryHelper.Tests.csproj tests/GroceryHelper.Tests/
 RUN dotnet restore
 COPY . .
-RUN dotnet publish src/GroceryHelper/GroceryHelper.csproj -c Release -o /app --no-restore
+ARG VERSION=0.0.0
+RUN dotnet publish src/GroceryHelper/GroceryHelper.csproj -c Release -o /app --no-restore -p:Version=${VERSION}
 
 FROM mcr.microsoft.com/dotnet/runtime:10.0
 WORKDIR /app

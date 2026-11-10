@@ -168,6 +168,6 @@ public class CommandHandlerTests : IDisposable
 
         await _bot.OnTextAsync(Chat, "Драники");
 
-        Assert.Contains("Картошка", Assert.Single(_messenger.Last.ButtonTexts));
+        Assert.Contains(_messenger.Last.ButtonTexts, text => text.Contains("Картошка", StringComparison.Ordinal));
     }
 }

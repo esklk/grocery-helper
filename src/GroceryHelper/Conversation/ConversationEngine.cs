@@ -44,6 +44,12 @@ public sealed class ConversationEngine
 
     public async Task OnButtonAsync(long chatId, string data, int? messageId, CancellationToken ct = default)
     {
+        if (data.StartsWith("cv:", StringComparison.Ordinal))
+        {
+            await HandleChecklistVisibilityButtonAsync(chatId, data, messageId, ct);
+            return;
+        }
+
         if (data.StartsWith("ck:", StringComparison.Ordinal))
         {
             await HandleChecklistButtonAsync(chatId, data, messageId, ct);
@@ -351,7 +357,8 @@ public sealed class ConversationEngine
         var checklist = new ShoppingChecklist
         {
             Token = Guid.NewGuid().ToString("N"),
-            Items = items.Select((item, index) => new ShoppingChecklistItem { Id = index, Text = item }).ToList()
+            Items = items.Select((item, index) => new ShoppingChecklistItem { Id = index, Text = item }).ToList(),
+            ShowCheckedItems = false
         };
         SaveChecklist(chatId, checklist);
 
@@ -360,14 +367,38 @@ public sealed class ConversationEngine
         {
             var messageId = await _messenger.SendAsync(
                 chatId,
-                pages.Count == 1
-                    ? "Отметьте товары в списке:"
-                    : $"Отметьте товары в списке: {pageIndex + 1}/{pages.Count}",
+                ChecklistPageText(pageIndex, pages.Count),
                 ChecklistKeyboard(checklist, pageIndex),
                 ct);
             checklist.MessageIds.Add(messageId);
             SaveChecklist(chatId, checklist);
         }
+    }
+
+    private async Task HandleChecklistVisibilityButtonAsync(
+        long chatId,
+        string data,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var parts = data.Split(':');
+        var checklist = LoadChecklist(chatId);
+        if (parts.Length != 2 ||
+            checklist is null ||
+            !string.Equals(checklist.Token, parts[1], StringComparison.Ordinal) ||
+            messageId is not { } clickedMessageId ||
+            checklist.MessageIds.Count == 0 ||
+            checklist.MessageIds[0] != clickedMessageId)
+        {
+            await Send(chatId, "Этот список уже неактуален.", null, ct);
+            return;
+        }
+
+        var previousPages = ChecklistPageViews(checklist);
+        var showingCheckedItems = checklist.ShowCheckedItems is not false;
+        checklist.ShowCheckedItems = !showingCheckedItems;
+        SaveChecklist(chatId, checklist);
+        await RefreshChecklistMessagesAsync(chatId, checklist, previousPages, ct);
     }
 
     private async Task HandleChecklistButtonAsync(
@@ -389,11 +420,10 @@ public sealed class ConversationEngine
         }
 
         var pageIndex = checklist.MessageIds.IndexOf(clickedMessageId);
-        var orderedItems = OrderedChecklistItems(checklist);
+        var pages = ChecklistPages(checklist);
         if (pageIndex < 0 ||
-            !orderedItems.Skip(pageIndex * ShoppingChecklist.ItemsPerPage)
-                .Take(ShoppingChecklist.ItemsPerPage)
-                .Any(item => item.Id == itemId))
+            pageIndex >= pages.Count ||
+            !pages[pageIndex].Any(item => item.Id == itemId))
         {
             await Send(chatId, "Этот список уже неактуален.", null, ct);
             return;
@@ -406,18 +436,52 @@ public sealed class ConversationEngine
             return;
         }
 
-        var previousKeyboards = Enumerable.Range(0, checklist.MessageIds.Count)
-            .Select(index => ChecklistKeyboard(checklist, index))
-            .ToList();
+        var previousPages = ChecklistPageViews(checklist);
         item.Checked = !item.Checked;
         SaveChecklist(chatId, checklist);
+        await RefreshChecklistMessagesAsync(chatId, checklist, previousPages, ct);
+    }
 
+    private async Task RefreshChecklistMessagesAsync(
+        long chatId,
+        ShoppingChecklist checklist,
+        IReadOnlyList<ChecklistPageView> previousPages,
+        CancellationToken ct)
+    {
+        var pages = ChecklistPages(checklist);
+        var currentPages = Enumerable.Range(0, pages.Count)
+            .Select(index => new ChecklistPageView(
+                ChecklistPageText(index, pages.Count),
+                ChecklistKeyboard(checklist, index)))
+            .ToList();
         for (var index = 0; index < checklist.MessageIds.Count; index++)
         {
-            var keyboard = ChecklistKeyboard(checklist, index);
-            if (SameKeyboard(previousKeyboards[index], keyboard)) continue;
+            var previous = previousPages[index];
+            var current = index < currentPages.Count
+                ? currentPages[index]
+                : HiddenChecklistPage;
+            if (previous.Text == current.Text && SameKeyboard(previous.Keyboard, current.Keyboard)) continue;
 
-            await _messenger.EditReplyMarkupAsync(chatId, checklist.MessageIds[index], keyboard, ct);
+            if (previous.Text == current.Text)
+                await _messenger.EditReplyMarkupAsync(chatId, checklist.MessageIds[index], current.Keyboard, ct);
+            else
+                await _messenger.EditMessageAsync(
+                    chatId,
+                    checklist.MessageIds[index],
+                    current.Text,
+                    current.Keyboard,
+                    ct);
+        }
+
+        for (var index = checklist.MessageIds.Count; index < currentPages.Count; index++)
+        {
+            var messageId = await _messenger.SendAsync(
+                chatId,
+                currentPages[index].Text,
+                currentPages[index].Keyboard,
+                ct);
+            checklist.MessageIds.Add(messageId);
+            SaveChecklist(chatId, checklist);
         }
     }
 
@@ -431,9 +495,19 @@ public sealed class ConversationEngine
         => _store.SaveChecklist(chatId, JsonSerializer.Serialize(checklist));
 
     private static List<List<ShoppingChecklistItem>> ChecklistPages(ShoppingChecklist checklist)
-        => OrderedChecklistItems(checklist)
+    {
+        var pages = DisplayedChecklistItems(checklist)
             .Chunk(ShoppingChecklist.ItemsPerPage)
             .Select(page => page.ToList())
+            .ToList();
+
+        if (pages.Count == 0) pages.Add(new List<ShoppingChecklistItem>());
+        return pages;
+    }
+
+    private static List<ShoppingChecklistItem> DisplayedChecklistItems(ShoppingChecklist checklist)
+        => OrderedChecklistItems(checklist)
+            .Where(item => checklist.ShowCheckedItems is not false || !item.Checked)
             .ToList();
 
     private static List<ShoppingChecklistItem> OrderedChecklistItems(ShoppingChecklist checklist)
@@ -442,24 +516,70 @@ public sealed class ConversationEngine
             .ThenBy(item => item.Id)
             .ToList();
 
+    private static ChecklistPageView BuildChecklistPageView(
+        ShoppingChecklist checklist,
+        int pageIndex,
+        int pageCount)
+    {
+        return new ChecklistPageView(
+            ChecklistPageText(pageIndex, pageCount),
+            ChecklistKeyboard(checklist, pageIndex));
+    }
+
+    private static List<ChecklistPageView> ChecklistPageViews(ShoppingChecklist checklist)
+    {
+        var pageCount = ChecklistPages(checklist).Count;
+        return Enumerable.Range(0, checklist.MessageIds.Count)
+            .Select(index => index < pageCount
+                ? BuildChecklistPageView(checklist, index, pageCount)
+                : HiddenChecklistPage)
+            .ToList();
+    }
+
+    private static string ChecklistPageText(int pageIndex, int pageCount)
+        => pageCount == 1
+            ? "Отметьте товары в списке:"
+            : $"Отметьте товары в списке: {pageIndex + 1}/{pageCount}";
+
     private static IReadOnlyList<IReadOnlyList<Button>> ChecklistKeyboard(
         ShoppingChecklist checklist,
         int pageIndex)
-        => OrderedChecklistItems(checklist)
+    {
+        var rows = DisplayedChecklistItems(checklist)
             .Skip(pageIndex * ShoppingChecklist.ItemsPerPage)
             .Take(ShoppingChecklist.ItemsPerPage)
-            .Select(item => new Button(
-                $"{(item.Checked ? "✅" : "⏹")} {item.Text}",
-                $"ck:{checklist.Token}:{item.Id}"))
-            .Chunk(1)
-            .Select(row => (IReadOnlyList<Button>)row.ToList())
+            .Select(item => (IReadOnlyList<Button>)new[]
+            {
+                new Button(
+                    $"{(item.Checked ? "✅" : "⏹")} {item.Text}",
+                    $"ck:{checklist.Token}:{item.Id}")
+            })
             .ToList();
+
+        if (pageIndex == 0)
+            rows.Add(new[]
+            {
+                new Button(
+                checklist.ShowCheckedItems is not false ? "Скрыть отмеченные" : "Показать отмеченные",
+                    $"cv:{checklist.Token}")
+            });
+
+        return rows;
+    }
 
     private static bool SameKeyboard(
         IReadOnlyList<IReadOnlyList<Button>> left,
         IReadOnlyList<IReadOnlyList<Button>> right)
         => left.Count == right.Count &&
            left.Zip(right).All(rows => rows.First.SequenceEqual(rows.Second));
+
+    private sealed record ChecklistPageView(
+        string Text,
+        IReadOnlyList<IReadOnlyList<Button>> Keyboard);
+
+    private static readonly ChecklistPageView HiddenChecklistPage = new(
+        "Отмеченные товары скрыты.",
+        Array.Empty<IReadOnlyList<Button>>());
 
     private Task<int> Send(
         long chatId,

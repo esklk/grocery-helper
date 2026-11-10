@@ -69,7 +69,11 @@ public sealed class CommandHandler
         return true;
     }
 
-    public async Task<bool> TryHandleButtonAsync(long chatId, string data, CancellationToken ct = default)
+    public async Task<bool> TryHandleButtonAsync(
+        long chatId,
+        string data,
+        CancellationToken ct = default,
+        int? messageId = null)
     {
         var colon = data.IndexOf(':');
         if (colon < 0) return false;
@@ -91,7 +95,7 @@ public sealed class CommandHandler
                 await DeleteAsync(chatId, argument, ct);
                 return true;
             case "cu":
-                await MoveCategoryUpAsync(chatId, argument, ct);
+                await MoveCategoryUpAsync(chatId, argument, messageId, ct);
                 return true;
             case "p":
                 await PickProductAsync(chatId, argument, ct);
@@ -119,7 +123,7 @@ public sealed class CommandHandler
         await Send(chatId, $"Порций на приём: {portions}.", null, ct);
     }
 
-    private async Task ShowCategoriesAsync(long chatId, CancellationToken ct)
+    private async Task ShowCategoriesAsync(long chatId, CancellationToken ct, int? messageId = null)
     {
         var order = _store.GetCategoryOrder();
         const string body = "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:";
@@ -128,19 +132,25 @@ public sealed class CommandHandler
             .Select(item => new Button(
                 item.index == 0 ? $"✅ {item.name}" : $"⬆ {item.name}",
                 $"cu:{item.index}"));
-        await Send(chatId, body, Buttons.Rows(buttons), ct);
+        var keyboard = Buttons.Rows(buttons);
+        if (messageId is { } id)
+            await _messenger.EditMessageAsync(chatId, id, body, keyboard, ct);
+        else
+            await Send(chatId, body, keyboard, ct);
     }
 
-    private async Task MoveCategoryUpAsync(long chatId, string argument, CancellationToken ct)
+    private async Task MoveCategoryUpAsync(
+        long chatId,
+        string argument,
+        int? messageId,
+        CancellationToken ct)
     {
         var order = _store.GetCategoryOrder().ToList();
-        if (int.TryParse(argument, out var index) && index > 0 && index < order.Count)
-        {
-            (order[index - 1], order[index]) = (order[index], order[index - 1]);
-            _store.SetCategoryOrder(order);
-        }
+        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count) return;
 
-        await ShowCategoriesAsync(chatId, ct);
+        (order[index - 1], order[index]) = (order[index], order[index - 1]);
+        _store.SetCategoryOrder(order);
+        await ShowCategoriesAsync(chatId, ct, messageId);
     }
 
     private async Task ListDishesAsync(long chatId, string search, CancellationToken ct)

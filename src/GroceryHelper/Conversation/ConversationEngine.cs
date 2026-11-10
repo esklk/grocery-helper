@@ -449,7 +449,7 @@ public sealed class ConversationEngine
             .Skip(pageIndex * ShoppingChecklist.ItemsPerPage)
             .Take(ShoppingChecklist.ItemsPerPage)
             .Select(item => new Button(
-                $"{(item.Checked ? "☑" : "⏹")} {item.Text}",
+                $"{(item.Checked ? "✅" : "⏹")} {item.Text}",
                 $"ck:{checklist.Token}:{item.Id}"))
             .Chunk(1)
             .Select(row => (IReadOnlyList<Button>)row.ToList())

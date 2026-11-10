@@ -19,7 +19,7 @@ let the user mark products as collected.
   ⏹ Чеснок (борщ х2)
   ```
 
-- Tapping a product changes its button to `☑`; tapping it again unchecks it. The list
+- Tapping a product changes its button to `✅`; tapping it again unchecks it. The list
   remains visible while shopping.
 - Checked products move to the bottom of the checklist. Within both the unchecked and
   checked groups, retain the existing category order and product ordering. Unchecking a

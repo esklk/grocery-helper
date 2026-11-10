@@ -215,7 +215,7 @@ public class ConversationEngineTests : IDisposable
 
         var afterCheck = _messenger.Messages.Single(message => message.MessageId == initial.MessageId);
         Assert.Equal(
-            new[] { "⏹ Капуста х2", "⏹ Молоко х2", "☑ Картошка х2" },
+            new[] { "⏹ Капуста х2", "⏹ Молоко х2", "✅ Картошка х2" },
             afterCheck.ButtonTexts);
         Assert.Equal(new[] { initial.MessageId }, _messenger.EditedMessageIds);
 
@@ -249,10 +249,10 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnButtonAsync(Chat, checkedData, pages[0].MessageId);
 
         Assert.DoesNotContain(
-            "☑ Продукт 00 х2",
+            "✅ Продукт 00 х2",
             _messenger.Messages.Single(message => message.MessageId == pages[0].MessageId).ButtonTexts);
         Assert.Contains(
-            "☑ Продукт 00 х2",
+            "✅ Продукт 00 х2",
             _messenger.Messages.Single(message => message.MessageId == pages[1].MessageId).ButtonTexts);
         Assert.Equal(pages.Select(page => page.MessageId), _messenger.EditedMessageIds);
         Assert.NotNull(_store.LoadChecklist(Chat));

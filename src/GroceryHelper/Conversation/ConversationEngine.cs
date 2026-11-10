@@ -226,8 +226,18 @@ public sealed class ConversationEngine
     private async Task AfterCategoriesAsync(long chatId, Session session, CancellationToken ct)
     {
         if (session.PendingProducts.Count > 0)
+        {
             await AskNextCategoryAsync(chatId, session, ct);
-        else if (session.Lines.Count == 0)
+            return;
+        }
+
+        if (session.CategoryPromptMessageId is { } messageId)
+        {
+            await _messenger.DeleteMessageAsync(chatId, messageId, ct);
+            session.CategoryPromptMessageId = null;
+        }
+
+        if (session.Lines.Count == 0)
         {
             SessionStorage.Clear(_store, chatId);
             await Send(chatId, "Сохранено.", null, ct);
@@ -252,7 +262,17 @@ public sealed class ConversationEngine
                 category.name == suggested ? $"⭐ {category.name}" : category.name,
                 $"c:{category.index}"));
 
-        await Send(chatId, $"В какой категории продукт <b>{Esc(product)}</b>?", Buttons.Rows(buttons, 2), ct);
+        var text = $"В какой категории продукт <b>{Esc(product)}</b>?";
+        var keyboard = Buttons.Rows(buttons, 2);
+        if (session.CategoryPromptMessageId is { } messageId)
+        {
+            await _messenger.EditMessageAsync(chatId, messageId, text, keyboard, ct);
+        }
+        else
+        {
+            session.CategoryPromptMessageId = await Send(chatId, text, keyboard, ct);
+            SessionStorage.Save(_store, chatId, session);
+        }
     }
 
     private async Task HandleCategoryAsync(long chatId, Session session, string arg, CancellationToken ct)
@@ -269,6 +289,8 @@ public sealed class ConversationEngine
         {
             var product = session.ProductForCategory!;
             _store.SetProductCategory(product, category);
+            if (session.CategoryPromptMessageId is { } messageId)
+                await _messenger.DeleteMessageAsync(chatId, messageId, ct);
             SessionStorage.Clear(_store, chatId);
             await Send(chatId, $"Категория продукта <b>{Esc(product)}</b>: {Esc(category)}.", null, ct);
             return;
@@ -439,12 +461,12 @@ public sealed class ConversationEngine
         => left.Count == right.Count &&
            left.Zip(right).All(rows => rows.First.SequenceEqual(rows.Second));
 
-    private async Task Send(
+    private Task<int> Send(
         long chatId,
         string html,
         IReadOnlyList<IReadOnlyList<Button>>? keyboard,
         CancellationToken ct)
-        => await _messenger.SendAsync(chatId, html, keyboard, ct);
+        => _messenger.SendAsync(chatId, html, keyboard, ct);
 
     private static string Esc(string value) => WebUtility.HtmlEncode(value);
 }

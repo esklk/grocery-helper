@@ -139,12 +139,14 @@ public class CommandHandlerTests : IDisposable
         Assert.Contains($"p:{product.Id}", _messenger.Last.ButtonData);
 
         await _bot.OnButtonAsync(Chat, $"p:{product.Id}");
-        Assert.Contains("c:0", _messenger.Last.ButtonData);
+        var categoryPrompt = _messenger.Last;
+        Assert.Contains("c:0", categoryPrompt.ButtonData);
 
         await _bot.OnButtonAsync(Chat, "c:9");
 
         Assert.Equal("Заморозка", _store.GetProductCategory("Картошка"));
         Assert.Null(_store.LoadSession(Chat));
+        Assert.Equal(new[] { categoryPrompt.MessageId }, _messenger.DeletedMessageIds);
     }
 
     [Fact]

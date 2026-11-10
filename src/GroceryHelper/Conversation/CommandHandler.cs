@@ -264,25 +264,24 @@ public sealed class CommandHandler
             return;
         }
 
-        SessionStorage.Save(
-            _store,
-            chatId,
-            new Session { Phase = Phase.ChoosingProductCategory, ProductForCategory = product.Name });
+        var session = new Session { Phase = Phase.ChoosingProductCategory, ProductForCategory = product.Name };
+        SessionStorage.Save(_store, chatId, session);
         var buttons = _store.GetCategoryOrder()
             .Select((name, index) => new Button(name, $"c:{index}"));
-        await Send(
+        session.CategoryPromptMessageId = await Send(
             chatId,
             $"Новая категория для <b>{Esc(product.Name)}</b>:",
             Buttons.Rows(buttons, 2),
             ct);
+        SessionStorage.Save(_store, chatId, session);
     }
 
-    private async Task Send(
+    private Task<int> Send(
         long chatId,
         string html,
         IReadOnlyList<IReadOnlyList<Button>>? keyboard,
         CancellationToken ct)
-        => await _messenger.SendAsync(chatId, html, keyboard, ct);
+        => _messenger.SendAsync(chatId, html, keyboard, ct);
 
     private static string Esc(string value) => WebUtility.HtmlEncode(value);
 }

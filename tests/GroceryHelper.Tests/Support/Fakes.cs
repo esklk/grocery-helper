@@ -19,6 +19,8 @@ public sealed class FakeMessenger : IMessenger
     public List<Sent> Messages { get; } = new();
     public List<SentFile> Files { get; } = new();
     public List<int> EditedMessageIds { get; } = new();
+    public List<int> EditedTextMessageIds { get; } = new();
+    public List<int> DeletedMessageIds { get; } = new();
     public Sent Last => Messages[^1];
 
     public Task<int> SendAsync(
@@ -41,6 +43,25 @@ public sealed class FakeMessenger : IMessenger
         EditedMessageIds.Add(messageId);
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
         if (index >= 0) Messages[index] = Messages[index] with { Keyboard = keyboard };
+        return Task.CompletedTask;
+    }
+
+    public Task EditMessageAsync(
+        long chatId,
+        int messageId,
+        string html,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard,
+        CancellationToken ct = default)
+    {
+        EditedTextMessageIds.Add(messageId);
+        var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
+        if (index >= 0) Messages[index] = Messages[index] with { Html = html, Keyboard = keyboard };
+        return Task.CompletedTask;
+    }
+
+    public Task DeleteMessageAsync(long chatId, int messageId, CancellationToken ct = default)
+    {
+        DeletedMessageIds.Add(messageId);
         return Task.CompletedTask;
     }
 

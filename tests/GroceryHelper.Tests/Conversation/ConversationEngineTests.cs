@@ -67,6 +67,25 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Category_prompt_is_reused_for_next_product_and_deleted_when_done()
+    {
+        await _engine.OnTextAsync(Chat, "Драники");
+        await _engine.OnTextAsync(Chat, "Картошка 2\nМолоко 1");
+
+        var prompt = _messenger.Last;
+        var promptMessageCount = _messenger.Messages.Count;
+        await _engine.OnButtonAsync(Chat, "c:1", prompt.MessageId);
+
+        Assert.Equal(promptMessageCount, _messenger.Messages.Count);
+        Assert.Equal(new[] { prompt.MessageId }, _messenger.EditedTextMessageIds);
+        Assert.Contains("Молоко", _messenger.Messages.Single(message => message.MessageId == prompt.MessageId).Html);
+
+        await _engine.OnButtonAsync(Chat, "c:2", prompt.MessageId);
+
+        Assert.Equal(new[] { prompt.MessageId }, _messenger.DeletedMessageIds);
+    }
+
+    [Fact]
     public async Task Known_products_do_not_trigger_category_questions()
     {
         _store.SetProductCategory("Картошка", "Овощи");

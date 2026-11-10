@@ -22,5 +22,14 @@ public interface IMessenger
         IReadOnlyList<IReadOnlyList<Button>>? keyboard,
         CancellationToken ct = default);
 
+    Task EditMessageAsync(
+        long chatId,
+        int messageId,
+        string html,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard,
+        CancellationToken ct = default);
+
+    Task DeleteMessageAsync(long chatId, int messageId, CancellationToken ct = default);
+
     Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default);
 }

@@ -38,6 +38,23 @@ public sealed class TelegramMessenger : IMessenger
             ToMarkup(keyboard),
             cancellationToken: ct);
 
+    public async Task EditMessageAsync(
+        long chatId,
+        int messageId,
+        string html,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard,
+        CancellationToken ct = default)
+        => await _bot.EditMessageText(
+            chatId,
+            messageId,
+            html,
+            parseMode: ParseMode.Html,
+            replyMarkup: ToMarkup(keyboard),
+            cancellationToken: ct);
+
+    public async Task DeleteMessageAsync(long chatId, int messageId, CancellationToken ct = default)
+        => await _bot.DeleteMessage(chatId, messageId, cancellationToken: ct);
+
     public async Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default)
     {
         await using var stream = File.OpenRead(path);

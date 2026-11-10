@@ -29,6 +29,7 @@ public sealed class Session
     public List<string> PendingProducts { get; set; } = new();
     public long? EditDishId { get; set; }
     public string? ProductForCategory { get; set; }
+    public int? CategoryPromptMessageId { get; set; }
 }
 
 public static class SessionStorage

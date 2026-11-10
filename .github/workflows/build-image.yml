@@ -4,6 +4,12 @@ on:
   push:
     branches:
       - main
+    # Changes that cannot affect the image do not need a build.
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'infra/**'
+      - '.github/workflows/deploy-azure.yml'
 
 permissions:
   contents: read

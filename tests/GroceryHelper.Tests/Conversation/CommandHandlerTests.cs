@@ -99,27 +99,38 @@ public class CommandHandlerTests : IDisposable
     public async Task Dishes_list_view_edit_and_delete_flow()
     {
         var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        _store.AddSynonym(id, "Дранки");
         _store.SetProductCategory("Картошка", "Овощи");
 
         await _bot.OnTextAsync(Chat, "/dishes дран");
+        var dishList = _messenger.Last;
         Assert.Contains($"d:{id}", _messenger.Last.ButtonData);
 
-        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"d:{id}", messageId: dishList.MessageId);
+        Assert.Contains(dishList.MessageId, _messenger.DeletedMessageIds);
+        var dishDetails = _messenger.Last;
         Assert.Contains("Картошка 2", _messenger.Last.Html);
+        Assert.Contains("Алиасы: Дранки.", _messenger.Last.Html);
         Assert.Contains($"de:{id}", _messenger.Last.ButtonData);
         Assert.Contains($"rn:{id}", _messenger.Last.ButtonData);
         Assert.Contains($"dd:{id}", _messenger.Last.ButtonData);
 
-        await _bot.OnButtonAsync(Chat, $"de:{id}");
+        await _bot.OnButtonAsync(Chat, $"de:{id}", messageId: dishDetails.MessageId);
+        Assert.Contains(dishDetails.MessageId, _messenger.DeletedMessageIds);
         await _bot.OnTextAsync(Chat, "Картошка 3");
         Assert.Equal(3m, _store.GetDish(id)!.Ingredients[0].Quantity);
         Assert.Contains("Сохранено", _messenger.Last.Html);
 
-        await _bot.OnButtonAsync(Chat, $"dd:{id}");
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        var updatedDetails = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"dd:{id}", messageId: updatedDetails.MessageId);
+        Assert.Contains(updatedDetails.MessageId, _messenger.DeletedMessageIds);
         Assert.Contains($"dx:{id}", _messenger.Last.ButtonData);
         Assert.NotNull(_store.GetDish(id));
 
-        await _bot.OnButtonAsync(Chat, $"dx:{id}");
+        var deletePrompt = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"dx:{id}", messageId: deletePrompt.MessageId);
+        Assert.Contains(deletePrompt.MessageId, _messenger.DeletedMessageIds);
         Assert.Null(_store.GetDish(id));
     }
 
@@ -131,12 +142,17 @@ public class CommandHandlerTests : IDisposable
         _store.AddSynonym(id, "Свекольник");
 
         await _bot.OnButtonAsync(Chat, $"d:{id}");
-        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var details = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"rn:{id}", messageId: details.MessageId);
+        Assert.Contains(details.MessageId, _messenger.DeletedMessageIds);
         var prompt = _messenger.Last;
 
         Assert.Contains("Красный суп", prompt.ButtonTexts);
         Assert.Contains("Свекольник", prompt.ButtonTexts);
-        Assert.Contains(prompt.ButtonData, data => data.StartsWith($"rnew:{id}:", StringComparison.Ordinal));
+        Assert.Contains(
+            "Выберите алиас, чтобы сделать его основным, введите новое название или отмените действие (/cancel).",
+            prompt.Html);
+        Assert.DoesNotContain(prompt.ButtonData, data => data.StartsWith("rnew:", StringComparison.Ordinal));
         var aliasButton = prompt.ButtonData.First(data => data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
         await _bot.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
 
@@ -146,8 +162,12 @@ public class CommandHandlerTests : IDisposable
         Assert.Equal(
             new[] { new DishAlias("борщ", "Борщ"), new DishAlias("свекольник", "Свекольник") },
             _store.GetDishAliases(id));
-        Assert.Equal(prompt.MessageId, _messenger.Last.MessageId);
+        Assert.Contains(prompt.MessageId, _messenger.DeletedMessageIds);
+        Assert.Null(_messenger.Last.Keyboard);
+        Assert.NotEqual(prompt.MessageId, _messenger.Last.MessageId);
+        Assert.Contains("Блюдо переименовано.", _messenger.Last.Html);
         Assert.Contains("Красный суп", _messenger.Last.Html);
+        Assert.Contains("Алиасы: Борщ, Свекольник.", _messenger.Last.Html);
     }
 
     [Fact]
@@ -156,16 +176,19 @@ public class CommandHandlerTests : IDisposable
         var id = _store.SaveDish(null, "Каша", Array.Empty<Ingredient>());
 
         await _bot.OnButtonAsync(Chat, $"d:{id}");
-        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var details = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"rn:{id}", messageId: details.MessageId);
         var prompt = _messenger.Last;
-        Assert.Contains("Алиасов пока нет", prompt.Html);
+        Assert.Contains("Введите новое название или отмените действие (/cancel).", prompt.Html);
         Assert.DoesNotContain(prompt.ButtonData, data => data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
+        Assert.Null(prompt.Keyboard);
 
-        var enterName = prompt.ButtonData.Single(data => data.StartsWith($"rnew:{id}:", StringComparison.Ordinal));
-        await _bot.OnButtonAsync(Chat, enterName, messageId: prompt.MessageId);
         await _bot.OnTextAsync(Chat, "Пшённая каша");
 
         Assert.Equal("Пшённая каша", _store.GetDish(id)!.Name);
+        Assert.Contains(prompt.MessageId, _messenger.DeletedMessageIds);
+        Assert.Contains("Блюдо переименовано.", _messenger.Last.Html);
+        Assert.Null(_messenger.Last.Keyboard);
     }
 
     [Fact]
@@ -176,12 +199,12 @@ public class CommandHandlerTests : IDisposable
         _store.SaveDish(null, "Борщ", Array.Empty<Ingredient>());
 
         await _bot.OnButtonAsync(Chat, $"d:{id}");
-        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var details = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"rn:{id}", messageId: details.MessageId);
         var choices = _messenger.Last;
-        var enterName = choices.ButtonData.Single(data => data.StartsWith($"rnew:{id}:", StringComparison.Ordinal));
-        await _bot.OnButtonAsync(Chat, enterName, messageId: choices.MessageId);
-        var namePrompt = _messenger.Messages.Single(message => message.MessageId == choices.MessageId);
-        Assert.Null(namePrompt.Keyboard);
+        Assert.Contains(
+            "Выберите алиас, чтобы сделать его основным, введите новое название или отмените действие (/cancel).",
+            choices.Html);
 
         await _bot.OnTextAsync(Chat, "   ");
         Assert.Contains("не может быть пустым", _messenger.Last.Html);
@@ -201,7 +224,10 @@ public class CommandHandlerTests : IDisposable
         Assert.Contains(
             new DishAlias("картофельные оладьи", "Картофельные оладьи"),
             _store.GetDishAliases(id));
-        Assert.Contains("Домашние драники", _messenger.Messages.Single(message => message.MessageId == choices.MessageId).Html);
+        Assert.Contains(choices.MessageId, _messenger.DeletedMessageIds);
+        var confirmation = _messenger.Last;
+        Assert.Contains("Домашние драники", confirmation.Html);
+        Assert.Null(confirmation.Keyboard);
         Assert.Null(_store.LoadSession(Chat));
     }
 
@@ -232,7 +258,8 @@ public class CommandHandlerTests : IDisposable
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
 
         Assert.Equal("Вариант 15", _store.GetDish(id)!.Name);
-        Assert.Equal(prompt.MessageId, _messenger.Last.MessageId);
+        Assert.Contains(prompt.MessageId, _messenger.DeletedMessageIds);
+        Assert.NotEqual(prompt.MessageId, _messenger.Last.MessageId);
     }
 
     [Fact]
@@ -242,7 +269,8 @@ public class CommandHandlerTests : IDisposable
         _store.AddSynonym(id, "Красный суп");
 
         await _bot.OnButtonAsync(Chat, $"d:{id}");
-        await _bot.OnButtonAsync(Chat, $"rn:{id}");
+        var details = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"rn:{id}", messageId: details.MessageId);
         var prompt = _messenger.Last;
         var oldAliasButton = prompt.ButtonData.Single(data => data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
 

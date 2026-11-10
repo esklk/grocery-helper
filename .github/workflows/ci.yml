@@ -23,3 +23,22 @@ jobs:
 
       - name: Run tests
         run: dotnet test tests/GroceryHelper.Tests/GroceryHelper.Tests.csproj --configuration Release
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build image (not pushed)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: |
+            VERSION=0.0.0
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

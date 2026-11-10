@@ -90,6 +90,8 @@ jobs:
           push: true
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
           tags: |
             ${{ vars.AZURE_ACR_NAME }}.azurecr.io/grocery-helper:${{ steps.version.outputs.version }}
             ${{ vars.AZURE_ACR_NAME }}.azurecr.io/grocery-helper:latest

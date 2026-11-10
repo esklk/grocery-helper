@@ -32,8 +32,12 @@ service_principal_id="$(az ad sp create --id "$client_id" --query id --output ts
 
 federated_credential="$(mktemp)"
 trap 'rm -f -- "$federated_credential"' EXIT
-printf '%s\n' \
-  '{"name":"github-main","issuer":"https://token.actions.githubusercontent.com","subject":"repo:esklk/grocery-helper:ref:refs/heads/main","description":"Deploy Grocery Helper from main","audiences":["api://AzureADTokenExchange"]}' \
+# This repository uses immutable OIDC subjects that include the numeric owner and repo IDs.
+owner_id="$(gh api "repos/$repository" --jq .owner.id)"
+repository_id="$(gh api "repos/$repository" --jq .id)"
+subject="repo:${repository%%/*}@${owner_id}/${repository#*/}@${repository_id}:ref:refs/heads/main"
+printf '{"name":"github-main","issuer":"https://token.actions.githubusercontent.com","subject":"%s","description":"Deploy Grocery Helper from main","audiences":["api://AzureADTokenExchange"]}\n' \
+  "$subject" \
   >"$federated_credential"
 az ad app federated-credential create \
   --id "$client_id" \

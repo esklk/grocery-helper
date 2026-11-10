@@ -277,12 +277,12 @@ public sealed class CommandHandler
             ct);
     }
 
-    private Task Send(
+    private async Task Send(
         long chatId,
         string html,
         IReadOnlyList<IReadOnlyList<Button>>? keyboard,
         CancellationToken ct)
-        => _messenger.SendAsync(chatId, html, keyboard, ct);
+        => await _messenger.SendAsync(chatId, html, keyboard, ct);
 
     private static string Esc(string value) => WebUtility.HtmlEncode(value);
 }

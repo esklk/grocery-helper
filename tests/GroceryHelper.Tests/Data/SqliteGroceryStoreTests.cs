@@ -181,6 +181,20 @@ public class SqliteGroceryStoreTests
     }
 
     [Fact]
+    public void Checklist_save_load_replace_and_clear()
+    {
+        using var store = Create();
+        Assert.Null(store.LoadChecklist(1));
+
+        store.SaveChecklist(1, "{\"token\":\"old\"}");
+        store.SaveChecklist(1, "{\"token\":\"new\"}");
+        Assert.Equal("{\"token\":\"new\"}", store.LoadChecklist(1));
+
+        store.ClearChecklist(1);
+        Assert.Null(store.LoadChecklist(1));
+    }
+
+    [Fact]
     public void Reopening_a_file_database_keeps_data_and_schema_version()
     {
         var path = Path.Combine(Path.GetTempPath(), $"gh-reopen-{Guid.NewGuid():N}.db");

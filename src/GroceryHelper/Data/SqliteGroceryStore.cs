@@ -373,6 +373,34 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         }
     }
 
+    public string? LoadChecklist(long chatId)
+    {
+        lock (_gate)
+        {
+            using var command = Cmd("SELECT json FROM shopping_checklists WHERE chat_id=@chatId", ("@chatId", chatId));
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SaveChecklist(long chatId, string json)
+    {
+        lock (_gate)
+        {
+            Exec(
+                """
+                INSERT INTO shopping_checklists(chat_id, json) VALUES(@chatId,@json)
+                ON CONFLICT(chat_id) DO UPDATE SET json=excluded.json
+                """,
+                ("@chatId", chatId),
+                ("@json", json));
+        }
+    }
+
+    public void ClearChecklist(long chatId)
+    {
+        lock (_gate) Exec("DELETE FROM shopping_checklists WHERE chat_id=@chatId", ("@chatId", chatId));
+    }
+
     public string? LoadSession(long chatId)
     {
         lock (_gate)

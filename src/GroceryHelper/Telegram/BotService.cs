@@ -82,6 +82,7 @@ public sealed class BotService : BackgroundService
         long chatId;
         string? text = null;
         string? data = null;
+        int? callbackMessageId = null;
         var isPrivate = false;
 
         if (update.Message?.Text is { } messageText)
@@ -96,6 +97,7 @@ public sealed class BotService : BackgroundService
             userId = callback.From.Id;
             chatId = callback.Message?.Chat.Id ?? callback.From.Id;
             data = callback.Data;
+            callbackMessageId = callback.Message?.MessageId;
         }
         else
         {
@@ -119,7 +121,7 @@ public sealed class BotService : BackgroundService
             if (text is not null)
                 await _controller.OnTextAsync(chatId, text, ct);
             else if (data is not null)
-                await _controller.OnButtonAsync(chatId, data, ct);
+                await _controller.OnButtonAsync(chatId, data, ct, callbackMessageId);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

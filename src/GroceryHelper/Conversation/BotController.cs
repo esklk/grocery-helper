@@ -17,9 +17,13 @@ public sealed class BotController
         await _engine.OnTextAsync(chatId, text, ct);
     }
 
-    public async Task OnButtonAsync(long chatId, string data, CancellationToken ct = default)
+    public async Task OnButtonAsync(
+        long chatId,
+        string data,
+        CancellationToken ct = default,
+        int? messageId = null)
     {
         if (await _commands.TryHandleButtonAsync(chatId, data, ct)) return;
-        await _engine.OnButtonAsync(chatId, data, ct);
+        await _engine.OnButtonAsync(chatId, data, messageId, ct);
     }
 }

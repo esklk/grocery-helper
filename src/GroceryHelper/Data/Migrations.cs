@@ -38,6 +38,11 @@ public static class Migrations
             failed_attempts INTEGER NOT NULL DEFAULT 0,
             blocked INTEGER NOT NULL DEFAULT 0);
         """,
+        """
+        CREATE TABLE shopping_checklists(
+            chat_id INTEGER PRIMARY KEY,
+            json TEXT NOT NULL);
+        """,
     };
 }
 

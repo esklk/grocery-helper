@@ -28,6 +28,9 @@ public interface IGroceryStore
     void BeginEnrollment(long userId);
     int RecordEnrollmentFailure(long userId);
     void RegisterUser(long userId);
+    string? LoadChecklist(long chatId);
+    void SaveChecklist(long chatId, string json);
+    void ClearChecklist(long chatId);
     string? LoadSession(long chatId);
     void SaveSession(long chatId, string json);
     void ClearSession(long chatId);

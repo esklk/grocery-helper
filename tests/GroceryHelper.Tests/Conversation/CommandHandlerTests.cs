@@ -166,6 +166,6 @@ public class CommandHandlerTests : IDisposable
 
         await _bot.OnTextAsync(Chat, "Драники");
 
-        Assert.Contains("Картошка", _messenger.Last.Html);
+        Assert.Contains("Картошка", Assert.Single(_messenger.Last.ButtonTexts));
     }
 }

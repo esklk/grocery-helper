@@ -12,24 +12,31 @@ public sealed class TelegramMessenger : IMessenger
 
     public TelegramMessenger(ITelegramBotClient bot) => _bot = bot;
 
-    public async Task SendAsync(
+    public async Task<int> SendAsync(
         long chatId,
         string html,
         IReadOnlyList<IReadOnlyList<Button>>? keyboard = null,
         CancellationToken ct = default)
     {
-        InlineKeyboardMarkup? markup = keyboard is null
-            ? null
-            : new InlineKeyboardMarkup(keyboard.Select(row =>
-                row.Select(button => InlineKeyboardButton.WithCallbackData(button.Text, button.Data))));
-
-        await _bot.SendMessage(
+        var message = await _bot.SendMessage(
             chatId,
             html,
             parseMode: ParseMode.Html,
-            replyMarkup: markup,
+            replyMarkup: ToMarkup(keyboard),
             cancellationToken: ct);
+        return message.MessageId;
     }
+
+    public async Task EditReplyMarkupAsync(
+        long chatId,
+        int messageId,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard,
+        CancellationToken ct = default)
+        => await _bot.EditMessageReplyMarkup(
+            chatId,
+            messageId,
+            ToMarkup(keyboard),
+            cancellationToken: ct);
 
     public async Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default)
     {
@@ -40,4 +47,10 @@ public sealed class TelegramMessenger : IMessenger
             caption: caption,
             cancellationToken: ct);
     }
+
+    private static InlineKeyboardMarkup? ToMarkup(IReadOnlyList<IReadOnlyList<Button>>? keyboard)
+        => keyboard is null
+            ? null
+            : new InlineKeyboardMarkup(keyboard.Select(row =>
+                row.Select(button => InlineKeyboardButton.WithCallbackData(button.Text, button.Data))));
 }

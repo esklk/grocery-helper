@@ -10,10 +10,16 @@ public static class Buttons
 
 public interface IMessenger
 {
-    Task SendAsync(
+    Task<int> SendAsync(
         long chatId,
         string html,
         IReadOnlyList<IReadOnlyList<Button>>? keyboard = null,
+        CancellationToken ct = default);
+
+    Task EditReplyMarkupAsync(
+        long chatId,
+        int messageId,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard,
         CancellationToken ct = default);
 
     Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default);

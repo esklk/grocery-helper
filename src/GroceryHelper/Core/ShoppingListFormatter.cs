@@ -8,118 +8,79 @@ public static class ShoppingListFormatter
 {
     public const int MaxMessageLength = 3500;
 
+    public static IReadOnlyList<string> FormatItems(ShoppingList list)
+        => OrderedItems(list).Select(FormatItem).ToList();
+
     public static IReadOnlyList<string> Format(ShoppingList list, int maxLen = MaxMessageLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLen);
-        if (list.Items.Count == 0) return new[] { "Список пуст." };
+        var items = OrderedItems(list).Select(FormatItemHtml).ToList();
+        if (items.Count == 0) return new[] { "Список пуст." };
 
         var messages = new List<string>();
         var current = new StringBuilder();
-
-        void Flush()
+        foreach (var item in items)
         {
-            var message = current.ToString().TrimEnd();
-            if (message.Length > 0) messages.Add(message);
-            current.Clear();
-        }
-
-        void Append(string block)
-        {
-            if (current.Length > 0 && current.Length + block.Length > maxLen)
-                Flush();
-            current.Append(block);
-        }
-
-        foreach (var category in list.CategoryOrder)
-        {
-            var items = list.Items
-                .Where(item => item.Category == category && item.Totals.Count > 0)
-                .ToList();
-            if (items.Count == 0) continue;
-
-            foreach (var block in Pack($"<b>{Esc(category)}</b>\n", items.Select(MainLine).ToList(), maxLen))
-                Append(block);
-        }
-
-        var sections = new List<string>();
-        foreach (var category in list.CategoryOrder)
-        {
-            var items = list.Items
-                .Where(item => item.Category == category && item.Totals.Count == 0)
-                .ToList();
-            if (items.Count == 0) continue;
-
-            var lines = items.Select(item =>
-                $"{Esc(item.Product)} ({string.Join(", ", item.UnquantifiedIn.Select(SourceText))})").ToList();
-            sections.AddRange(Pack($"<b>{Esc(category)}</b>\n", lines, maxLen - 100));
-        }
-
-        if (sections.Count > 0)
-        {
-            var chunk = new StringBuilder();
-            var first = true;
-
-            void FlushChunk()
+            if (current.Length > 0 && current.Length + item.Length + 1 > maxLen)
             {
-                if (chunk.Length == 0) return;
-                var heading = first ? "<b>Количество не указано</b>\n" : "";
-                Append(heading + "<blockquote expandable>" + chunk.ToString().TrimEnd() + "</blockquote>\n");
-                chunk.Clear();
-                first = false;
+                messages.Add(current.ToString());
+                current.Clear();
             }
 
-            foreach (var section in sections)
-            {
-                if (chunk.Length > 0 && chunk.Length + section.Length > maxLen - 100)
-                    FlushChunk();
-                chunk.Append(section);
-            }
-
-            FlushChunk();
+            if (current.Length > 0) current.Append('\n');
+            current.Append(item);
         }
 
-        Flush();
+        if (current.Length > 0) messages.Add(current.ToString());
         return messages;
     }
 
-    private static IEnumerable<string> Pack(string header, IReadOnlyList<string> lines, int maxLen)
+    private static IEnumerable<ShoppingItem> OrderedItems(ShoppingList list)
+        => list.CategoryOrder.SelectMany(category =>
+            list.Items.Where(item => item.Category == category));
+
+    private static string FormatItem(ShoppingItem item)
     {
-        var builder = new StringBuilder(header);
-        var hasLine = false;
-        foreach (var line in lines)
-        {
-            if (hasLine && builder.Length + line.Length + 2 > maxLen)
-            {
-                yield return builder.Append('\n').ToString();
-                builder.Clear().Append(header);
-                hasLine = false;
-            }
-
-            builder.Append(line).Append('\n');
-            hasLine = true;
-        }
-
-        if (hasLine) yield return builder.Append('\n').ToString();
+        var builder = new StringBuilder(item.Product);
+        var isSinglePiece = item.Totals.Count == 1 &&
+                            item.Totals[0] is { Unit: null, Quantity: 1m };
+        if (item.Totals.Count > 0 && !isSinglePiece)
+            builder.Append(' ').Append(string.Join(" + ", item.Totals.Select(AmountText)));
+        if (item.UnquantifiedIn.Count > 0 && item.Totals.Count > 0)
+            builder.Append(" + ещё в: ").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceText)));
+        if (item.Totals.Count == 0)
+            builder.Append(" (").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceText))).Append(')');
+        return builder.ToString();
     }
 
-    private static string MainLine(ShoppingItem item)
+    private static string FormatItemHtml(ShoppingItem item)
     {
         var builder = new StringBuilder(Esc(item.Product));
         var isSinglePiece = item.Totals.Count == 1 &&
                             item.Totals[0] is { Unit: null, Quantity: 1m };
-        if (!isSinglePiece)
-            builder.Append(' ').Append(string.Join(" + ", item.Totals.Select(AmountText)));
-        if (item.UnquantifiedIn.Count > 0)
-            builder.Append(" + ещё в: ").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceText)));
+        if (item.Totals.Count > 0 && !isSinglePiece)
+            builder.Append(' ').Append(string.Join(" + ", item.Totals.Select(AmountTextHtml)));
+        if (item.UnquantifiedIn.Count > 0 && item.Totals.Count > 0)
+            builder.Append(" + ещё в: ").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceTextHtml)));
+        if (item.Totals.Count == 0)
+            builder.Append(" (").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceTextHtml))).Append(')');
         return builder.ToString();
     }
 
     private static string AmountText(Amount amount)
         => amount.Unit is null
             ? $"х{Quantity(amount.Quantity)}"
+            : $"{Quantity(amount.Quantity)} {amount.Unit}";
+
+    private static string AmountTextHtml(Amount amount)
+        => amount.Unit is null
+            ? $"х{Quantity(amount.Quantity)}"
             : $"{Quantity(amount.Quantity)} {Esc(amount.Unit)}";
 
     private static string SourceText(Source source)
+        => source.Meals > 1 ? $"{source.DishName} х{source.Meals}" : source.DishName;
+
+    private static string SourceTextHtml(Source source)
         => source.Meals > 1 ? $"{Esc(source.DishName)} х{source.Meals}" : Esc(source.DishName);
 
     private static string Quantity(decimal quantity)

@@ -99,6 +99,6 @@ public sealed class PinEnrollmentHandler
         return string.Equals(command, "/start", StringComparison.OrdinalIgnoreCase);
     }
 
-    private Task Send(long chatId, string text, CancellationToken ct)
-        => _messenger.SendAsync(chatId, text, null, ct);
+    private async Task Send(long chatId, string text, CancellationToken ct)
+        => await _messenger.SendAsync(chatId, text, null, ct);
 }

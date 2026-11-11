@@ -14,6 +14,7 @@ public interface IGroceryStore
     void DeleteDish(long id);
     string? GetProductCategory(string product);
     void SetProductCategory(string product, string category);
+    void SetProductCategories(IReadOnlyList<ProductCategoryAssignment> assignments);
     IReadOnlyList<ProductInfo> ListProducts(string? search);
     ProductInfo? GetProduct(long id);
     IReadOnlyList<string> GetCategoryOrder();

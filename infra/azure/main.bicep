@@ -4,22 +4,30 @@ param location string = resourceGroup().location
 @description('Initial container image. Leave empty to provision dependencies before bootstrapping the image.')
 param containerImage string = ''
 
-@secure()
-@description('Telegram bot token. Leave empty only for the bootstrap deployment; any later deployment must pass it, otherwise the app loses its secret.')
-param telegramToken string = ''
+@description('Name of the existing Key Vault containing the application secrets.')
+param keyVaultName string
 
-@secure()
-@description('Telegram enrollment PIN. Leave empty only for the bootstrap deployment; any later deployment must pass it.')
-param enrollmentPin string = ''
+@description('Resource group containing the existing Key Vault.')
+param keyVaultResourceGroup string = resourceGroup().name
 
-var appSecrets = concat(
-  empty(telegramToken) ? [] : [{ name: 'telegram-token', value: telegramToken }],
-  empty(enrollmentPin) ? [] : [{ name: 'enrollment-pin', value: enrollmentPin }]
-)
-var appSecretEnv = concat(
-  empty(telegramToken) ? [] : [{ name: 'Telegram__Token', secretRef: 'telegram-token' }],
-  empty(enrollmentPin) ? [] : [{ name: 'Telegram__EnrollmentPin', secretRef: 'enrollment-pin' }]
-)
+@description('Key Vault secret name containing the Telegram bot token.')
+param telegramTokenSecretName string = 'TelegramToken'
+
+@description('Key Vault secret name containing the Telegram enrollment PIN.')
+param enrollmentPinSecretName string = 'EnrollmentPassword'
+
+@description('LLM provider. Omit or select Disabled to run without an LLM.')
+@allowed([
+  'Disabled'
+  'Gemini'
+  'Groq'
+])
+param llmProvider string = 'Disabled'
+
+resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
+  name: keyVaultName
+  scope: resourceGroup(keyVaultResourceGroup)
+}
 
 var suffix = take(uniqueString(subscription().id, resourceGroup().id), 12)
 var registryName = 'gh${suffix}'
@@ -30,6 +38,53 @@ var fileShareName = 'grocery-data'
 var storageMountName = 'grocery-data'
 var acrPullRoleId = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var deployContainerApp = !empty(containerImage)
+var llmEnabled = llmProvider != 'Disabled'
+var llmApiKeySecretName = llmProvider == 'Gemini' ? 'GeminiToken' : 'GroqToken'
+var llmUrl = llmProvider == 'Gemini'
+  ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+  : llmProvider == 'Groq'
+    ? 'https://api.groq.com/openai/v1/chat/completions'
+    : ''
+var llmModel = llmProvider == 'Gemini'
+  ? 'models/gemini-3.5-flash'
+  : llmProvider == 'Groq'
+    ? 'qwen/qwen3.8-27b'
+    : ''
+
+var appSecrets = concat([
+  {
+    name: 'telegram-token'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${telegramTokenSecretName}'
+    identity: keyVaultIdentity.id
+  }
+  {
+    name: 'enrollment-pin'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${enrollmentPinSecretName}'
+    identity: keyVaultIdentity.id
+  }
+], llmEnabled ? [
+  {
+    name: 'llm-api-key'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${llmApiKeySecretName}'
+    identity: keyVaultIdentity.id
+  }
+] : [])
+
+var appSecretEnv = concat([
+  {
+    name: 'Telegram__Token'
+    secretRef: 'telegram-token'
+  }
+  {
+    name: 'Telegram__EnrollmentPin'
+    secretRef: 'enrollment-pin'
+  }
+], llmEnabled ? [
+  {
+    name: 'Llm__ApiKey'
+    secretRef: 'llm-api-key'
+  }
+] : [])
 
 resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   name: registryName
@@ -100,6 +155,11 @@ resource imageIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01
   location: location
 }
 
+resource keyVaultIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
+  name: 'grocery-helper-keyvault'
+  location: location
+}
+
 resource imagePullAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
   name: guid(registry.id, imageIdentity.id, acrPullRoleId)
   scope: registry
@@ -110,6 +170,15 @@ resource imagePullAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01
   }
 }
 
+module keyVaultSecretsAssignment 'key-vault-access.bicep' = {
+  name: 'grant-container-app-key-vault-secret-access'
+  scope: resourceGroup(keyVaultResourceGroup)
+  params: {
+    keyVaultName: keyVaultName
+    principalId: keyVaultIdentity.properties.principalId
+  }
+}
+
 resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployContainerApp) {
   name: containerAppName
   location: location
@@ -117,6 +186,7 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
     type: 'UserAssigned'
     userAssignedIdentities: {
       '${imageIdentity.id}': {}
+      '${keyVaultIdentity.id}': {}
     }
   }
   properties: {
@@ -147,6 +217,20 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
                 value: '/data/grocery.db'
               }
             ],
+            llmEnabled ? [
+              {
+                name: 'Llm__Url'
+                value: llmUrl
+              }
+              {
+                name: 'Llm__Model'
+                value: llmModel
+              }
+              {
+                name: 'Llm__ApiKeyHeader'
+                value: 'Authorization'
+              }
+            ] : [],
             appSecretEnv
           )
           volumeMounts: [
@@ -175,6 +259,7 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
   }
   dependsOn: [
     imagePullAssignment
+    keyVaultSecretsAssignment
   ]
 }
 

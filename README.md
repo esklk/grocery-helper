@@ -25,7 +25,7 @@ Telegram-бот: пришлите список блюд на неделю и п�
 | `Telegram__EnrollmentPin` | Общий PIN для самостоятельного подключения в личном чате (обязательно) |
 | `Database__Path` | Путь к файлу SQLite (в Docker по умолчанию `/data/grocery.db`) |
 | `Llm__Url` | Полный URL chat-completions; пустое значение отключает LLM |
-| `Llm__ApiKey` | Ключ API |
+| `Llm__ApiKey` | Ключ API (в Azure передаётся через Container Apps Key Vault secret reference) |
 | `Llm__Model` | Имя модели (для Azure OpenAI можно оставить пустым) |
 | `Llm__ApiKeyHeader` | `Authorization` (Bearer) или `api-key` (Azure OpenAI) |
 
@@ -76,34 +76,39 @@ group, ACR, Storage account, Container Apps environment и начальный о
 ```bash
 export AZURE_RESOURCE_GROUP='grocery-helper-rg'
 export AZURE_LOCATION='westeurope'
+export AZURE_KEY_VAULT_NAME='your-existing-vault-name'
+# Optional; defaults to AZURE_RESOURCE_GROUP.
+export AZURE_KEY_VAULT_RESOURCE_GROUP="$AZURE_RESOURCE_GROUP"
+# LLM is disabled by default. To enable Gemini or Groq, choose one:
+# export LLM_PROVIDER='Gemini'
+# export LLM_PROVIDER='Groq'
 bash infra/azure/bootstrap.sh
 ```
 
-До запуска реплики сохраните токен и PIN в Container Apps secrets и подключите их к переменным
-окружения. Ввод через `read -s` не отображает значения и не сохраняет их в shell history:
+В Key Vault должны существовать secrets `TelegramToken` и `EnrollmentPassword`. Для включения
+LLM также добавьте secret `GeminiToken` или `GroqToken` для выбранного provider. Это **secrets**,
+не Key Vault keys. Key Vault должен использовать Azure RBAC permission model. Bicep создаёт
+отдельную managed identity для чтения secrets и назначает ей роль `Key Vault Secrets User` на
+этот vault; deployment identity должна иметь право создавать role assignments на vault
+(например, Owner или User Access Administrator). Значения secrets не передаются в Bicep или
+GitHub Actions.
 
-```bash
-read -r -s -p 'Telegram bot token: ' TELEGRAM_TOKEN; printf '\n'
-read -r -s -p 'Enrollment PIN: ' ENROLLMENT_PIN; printf '\n'
-az containerapp secret set -g "$AZURE_RESOURCE_GROUP" -n grocery-helper \
-  --secrets "telegram-token=$TELEGRAM_TOKEN" "enrollment-pin=$ENROLLMENT_PIN"
-az containerapp update -g "$AZURE_RESOURCE_GROUP" -n grocery-helper \
-  --set-env-vars \
-    'Telegram__Token=secretref:telegram-token' \
-    'Telegram__EnrollmentPin=secretref:enrollment-pin' \
-    'Database__Path=/data/grocery.db' \
-  --min-replicas 1 --max-replicas 1
-unset TELEGRAM_TOKEN ENROLLMENT_PIN
-```
-
-Повторный `az deployment group create` с `main.bicep` перезаписывает конфигурацию приложения. Передайте
-секреты параметрами `telegramToken` и `enrollmentPin` (и текущий `containerImage`), иначе секреты и
-ссылки на них в переменных окружения будут удалены:
+`llmProvider` принимает `Disabled`, `Gemini` или `Groq`; если параметр не передать, LLM отключён.
+Gemini использует модель `models/gemini-3.5-flash` и secret `GeminiToken`; Groq — модель
+`qwen/qwen3.8-27b` и secret `GroqToken`. Для прямого Bicep deployment передайте provider:
 
 ```bash
 az deployment group create -g "$AZURE_RESOURCE_GROUP" --template-file infra/azure/main.bicep \
-  --parameters containerImage="$IMAGE" telegramToken="$TELEGRAM_TOKEN" enrollmentPin="$ENROLLMENT_PIN"
+  --parameters \
+    containerImage="$IMAGE" \
+    keyVaultName="$AZURE_KEY_VAULT_NAME" \
+    keyVaultResourceGroup="${AZURE_KEY_VAULT_RESOURCE_GROUP:-$AZURE_RESOURCE_GROUP}" \
+    llmProvider=Gemini
 ```
+
+Bicep configures versionless Key Vault references; Container Apps reads the values using its
+managed identity. Image-only deployments via `infra/azure/deploy.sh` leave these settings intact
+and do not need access to the vault or secret values.
 
 Для автоматического деплоя добавьте GitHub-to-Azure OIDC identity и repository variables:
 

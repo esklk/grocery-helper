@@ -166,6 +166,36 @@ public class SqliteGroceryStoreTests
     }
 
     [Fact]
+    public void Batch_product_category_updates_commit_together()
+    {
+        using var store = Create();
+
+        store.SetProductCategories(new[]
+        {
+            new ProductCategoryAssignment("Картошка", "Овощи"),
+            new ProductCategoryAssignment("Молоко", "Молочка")
+        });
+
+        Assert.Equal("Овощи", store.GetProductCategory("Картошка"));
+        Assert.Equal("Молочка", store.GetProductCategory("Молоко"));
+    }
+
+    [Fact]
+    public void Batch_product_category_updates_roll_back_together_on_failure()
+    {
+        using var store = Create();
+
+        Assert.Throws<Microsoft.Data.Sqlite.SqliteException>(() => store.SetProductCategories(new[]
+        {
+            new ProductCategoryAssignment("Картошка", "Овощи"),
+            new ProductCategoryAssignment("Молоко", null!)
+        }));
+
+        Assert.Null(store.GetProductCategory("Картошка"));
+        Assert.Null(store.GetProductCategory("Молоко"));
+    }
+
+    [Fact]
     public void Category_order_can_be_changed()
     {
         using var store = Create();

@@ -73,6 +73,9 @@ public sealed class TelegramMessenger : IMessenger
         }
     }
 
+    public async Task SendTypingAsync(long chatId, CancellationToken ct = default)
+        => await _bot.SendChatAction(chatId, ChatAction.Typing, cancellationToken: ct);
+
     public async Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default)
     {
         await using var stream = File.OpenRead(path);

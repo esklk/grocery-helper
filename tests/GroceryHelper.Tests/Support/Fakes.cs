@@ -21,6 +21,7 @@ public sealed class FakeMessenger : IMessenger
     public List<int> EditedMessageIds { get; } = new();
     public List<int> EditedTextMessageIds { get; } = new();
     public List<int> DeletedMessageIds { get; } = new();
+    public List<long> TypingChats { get; } = new();
     public List<(string Action, int MessageId)> MessageOperations { get; } = new();
     public Sent Last => Messages[^1];
 
@@ -66,6 +67,12 @@ public sealed class FakeMessenger : IMessenger
     {
         DeletedMessageIds.Add(messageId);
         MessageOperations.Add(("delete", messageId));
+        return Task.CompletedTask;
+    }
+
+    public Task SendTypingAsync(long chatId, CancellationToken ct = default)
+    {
+        TypingChats.Add(chatId);
         return Task.CompletedTask;
     }
 

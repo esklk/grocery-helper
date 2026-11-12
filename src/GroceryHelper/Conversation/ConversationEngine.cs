@@ -198,14 +198,16 @@ public sealed class ConversationEngine
         session.Candidates.Clear();
         SessionStorage.Save(_store, chatId, session);
 
-        var draft = await _llm.SuggestIngredientsAsync(line.Name, ct);
+        var draft = await WithTypingAsync(
+            chatId,
+            token => _llm.SuggestIngredientsAsync(line.Name, token),
+            ct);
         var text =
             $"Новое блюдо: <b>{Esc(line.Name)}</b>.\n" +
             "Количества указывайте на одного человека (на 1 порцию): штуки («Куриные ножки 4») или с единицей («Мука 100 г», «Молоко 0,2 л»). Если количество неважно, не пишите его.\n" +
             "Отправьте продукты, по одному в строке, например:\n<pre>Куриные ножки 4\nЧеснок</pre>\n";
-        text += draft is null
-            ? "Подсказка недоступна, введите продукты сами."
-            : $"Черновик — поправьте и отправьте:\n<pre>{Esc(draft)}</pre>";
+        if (draft is not null)
+            text += $"Черновик — поправьте и отправьте:\n<pre>{Esc(draft)}</pre>";
 
         await Send(
             chatId,
@@ -312,7 +314,10 @@ public sealed class ConversationEngine
     {
         var product = session.PendingProducts[0];
         var order = _store.GetCategoryOrder();
-        var suggested = await _llm.SuggestCategoryAsync(product, order, ct);
+        var suggested = await WithTypingAsync(
+            chatId,
+            token => _llm.SuggestCategoryAsync(product, order, token),
+            ct);
 
         session.Phase = Phase.AwaitingCategory;
         SessionStorage.Save(_store, chatId, session);
@@ -458,11 +463,10 @@ public sealed class ConversationEngine
             return;
         }
 
-        var previousPages = ChecklistPageViews(checklist);
         var showingCheckedItems = checklist.ShowCheckedItems is not false;
         checklist.ShowCheckedItems = !showingCheckedItems;
         SaveChecklist(chatId, checklist);
-        await RefreshChecklistMessagesAsync(chatId, checklist, previousPages, ct);
+        await RefreshChecklistMessagesAsync(chatId, checklist, ct);
     }
 
     private async Task HandleChecklistButtonAsync(
@@ -500,56 +504,31 @@ public sealed class ConversationEngine
             return;
         }
 
-        var previousPages = ChecklistPageViews(checklist);
         item.Checked = !item.Checked;
         SaveChecklist(chatId, checklist);
-        await RefreshChecklistMessagesAsync(chatId, checklist, previousPages, ct);
+        await RefreshChecklistMessagesAsync(chatId, checklist, ct);
     }
 
     private async Task RefreshChecklistMessagesAsync(
         long chatId,
         ShoppingChecklist checklist,
-        IReadOnlyList<ChecklistPageView> previousPages,
         CancellationToken ct)
     {
+        checklist.Token = Guid.NewGuid().ToString("N");
+        SaveChecklist(chatId, checklist);
+
+        await Task.WhenAll(checklist.MessageIds.Select(
+            messageId => _messenger.DeleteMessageAsync(chatId, messageId, ct)));
+        checklist.MessageIds.Clear();
+        SaveChecklist(chatId, checklist);
+
         var pages = ChecklistPages(checklist);
-        var currentPages = Enumerable.Range(0, pages.Count)
-            .Select(index => new ChecklistPageView(
-                ChecklistPageText(index, pages.Count),
-                ChecklistKeyboard(checklist, index)))
-            .ToList();
-        var retainedPageCount = Math.Min(checklist.MessageIds.Count, currentPages.Count);
-
-        for (var index = checklist.MessageIds.Count - 1; index >= currentPages.Count; index--)
-        {
-            await _messenger.DeleteMessageAsync(chatId, checklist.MessageIds[index], ct);
-            checklist.MessageIds.RemoveAt(index);
-            SaveChecklist(chatId, checklist);
-        }
-
-        for (var index = 0; index < retainedPageCount; index++)
-        {
-            var previous = previousPages[index];
-            var current = currentPages[index];
-            if (previous.Text == current.Text && SameKeyboard(previous.Keyboard, current.Keyboard)) continue;
-
-            if (previous.Text == current.Text)
-                await _messenger.EditReplyMarkupAsync(chatId, checklist.MessageIds[index], current.Keyboard, ct);
-            else
-                await _messenger.EditMessageAsync(
-                    chatId,
-                    checklist.MessageIds[index],
-                    current.Text,
-                    current.Keyboard,
-                    ct);
-        }
-
-        for (var index = checklist.MessageIds.Count; index < currentPages.Count; index++)
+        for (var index = 0; index < pages.Count; index++)
         {
             var messageId = await _messenger.SendAsync(
                 chatId,
-                currentPages[index].Text,
-                currentPages[index].Keyboard,
+                ChecklistPageText(index, pages.Count),
+                ChecklistKeyboard(checklist, index),
                 ct);
             checklist.MessageIds.Add(messageId);
             SaveChecklist(chatId, checklist);
@@ -587,21 +566,6 @@ public sealed class ConversationEngine
             .ThenBy(item => item.Id)
             .ToList();
 
-    private static ChecklistPageView BuildChecklistPageView(
-        ShoppingChecklist checklist,
-        int pageIndex,
-        int pageCount)
-    {
-        return new ChecklistPageView(
-            ChecklistPageText(pageIndex, pageCount),
-            ChecklistKeyboard(checklist, pageIndex));
-    }
-
-    private static List<ChecklistPageView> ChecklistPageViews(ShoppingChecklist checklist)
-        => Enumerable.Range(0, checklist.MessageIds.Count)
-            .Select(index => BuildChecklistPageView(checklist, index, ChecklistPages(checklist).Count))
-            .ToList();
-
     private static string ChecklistPageText(int pageIndex, int pageCount)
         => pageCount == 1
             ? "Список:"
@@ -635,22 +599,46 @@ public sealed class ConversationEngine
         return rows;
     }
 
-    private static bool SameKeyboard(
-        IReadOnlyList<IReadOnlyList<Button>> left,
-        IReadOnlyList<IReadOnlyList<Button>> right)
-        => left.Count == right.Count &&
-           left.Zip(right).All(rows => rows.First.SequenceEqual(rows.Second));
-
-    private sealed record ChecklistPageView(
-        string Text,
-        IReadOnlyList<IReadOnlyList<Button>> Keyboard);
-
     private Task<int> Send(
         long chatId,
         string html,
         IReadOnlyList<IReadOnlyList<Button>>? keyboard,
         CancellationToken ct)
         => _messenger.SendAsync(chatId, html, keyboard, ct);
+
+    private async Task<T> WithTypingAsync<T>(
+        long chatId,
+        Func<CancellationToken, Task<T>> operation,
+        CancellationToken ct)
+    {
+        await _messenger.SendTypingAsync(chatId, ct);
+        var response = operation(ct);
+        using var typingCancellation = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        var typing = RefreshTypingAsync(chatId, typingCancellation.Token);
+
+        try
+        {
+            return await response;
+        }
+        finally
+        {
+            typingCancellation.Cancel();
+            try
+            {
+                await typing;
+            }
+            catch (OperationCanceledException) when (typingCancellation.IsCancellationRequested)
+            {
+            }
+        }
+    }
+
+    private async Task RefreshTypingAsync(long chatId, CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(TimeSpan.FromSeconds(4));
+        while (await timer.WaitForNextTickAsync(ct))
+            await _messenger.SendTypingAsync(chatId, ct);
+    }
 
     private static string Esc(string value) => WebUtility.HtmlEncode(value);
 }

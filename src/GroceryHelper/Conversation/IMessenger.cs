@@ -31,5 +31,7 @@ public interface IMessenger
 
     Task DeleteMessageAsync(long chatId, int messageId, CancellationToken ct = default);
 
+    Task SendTypingAsync(long chatId, CancellationToken ct = default);
+
     Task SendFileAsync(long chatId, string path, string caption, CancellationToken ct = default);
 }

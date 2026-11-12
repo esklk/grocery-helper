@@ -11,6 +11,41 @@ public static class ShoppingListFormatter
     public static IReadOnlyList<string> FormatItems(ShoppingList list)
         => OrderedItems(list).Select(FormatItem).ToList();
 
+    public static IReadOnlyList<string> FormatCopyMessages(
+        IEnumerable<string> items,
+        int maxLen = MaxMessageLength)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLen);
+
+        var messages = new List<string>();
+        var current = new List<string>();
+        var currentLength = 0;
+
+        void Flush()
+        {
+            if (current.Count == 0) return;
+            messages.Add($"<pre>{string.Join('\n', current.Select(Esc))}</pre>");
+            current.Clear();
+            currentLength = 0;
+        }
+
+        foreach (var item in items)
+        {
+            var line = $"☐ {item}";
+            if (line.Length > maxLen)
+                throw new ArgumentException("A shopping-list item exceeds the Telegram message limit.", nameof(items));
+
+            if (current.Count > 0 && currentLength + line.Length + 1 > maxLen)
+                Flush();
+
+            current.Add(line);
+            currentLength += line.Length + (current.Count > 1 ? 1 : 0);
+        }
+
+        Flush();
+        return messages;
+    }
+
     public static IReadOnlyList<string> Format(ShoppingList list, int maxLen = MaxMessageLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLen);

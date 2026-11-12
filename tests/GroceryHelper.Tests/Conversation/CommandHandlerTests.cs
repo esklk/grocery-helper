@@ -335,6 +335,7 @@ public class CommandHandlerTests : IDisposable
 
         await _bot.OnTextAsync(Chat, "Драники");
 
-        Assert.Contains(_messenger.Last.ButtonTexts, text => text.Contains("Картошка", StringComparison.Ordinal));
+        Assert.Contains("<pre>☐ Картошка х4</pre>", _messenger.Last.Html);
+        Assert.Contains("Открыть список с отметками", _messenger.Last.ButtonTexts);
     }
 }

@@ -48,6 +48,12 @@ public sealed class ConversationEngine
 
     public async Task OnButtonAsync(long chatId, string data, int? messageId, CancellationToken ct = default)
     {
+        if (data.StartsWith("co:", StringComparison.Ordinal))
+        {
+            await HandleChecklistOpenButtonAsync(chatId, data, messageId, ct);
+            return;
+        }
+
         if (data.StartsWith("cv:", StringComparison.Ordinal))
         {
             await HandleChecklistVisibilityButtonAsync(chatId, data, messageId, ct);
@@ -497,15 +503,55 @@ public sealed class ConversationEngine
         };
         SaveChecklist(chatId, checklist);
 
+        var copyMessages = ShoppingListFormatter.FormatCopyMessages(items);
+        for (var index = 0; index < copyMessages.Count; index++)
+        {
+            var isLastMessage = index == copyMessages.Count - 1;
+            var keyboard = isLastMessage
+                ? Buttons.Rows(new[] { new Button("Открыть список с отметками", $"co:{checklist.Token}") })
+                : null;
+            var messageId = await _messenger.SendAsync(chatId, copyMessages[index], keyboard, ct);
+            if (isLastMessage)
+            {
+                checklist.CopyMessageId = messageId;
+                SaveChecklist(chatId, checklist);
+            }
+        }
+    }
+
+    private async Task HandleChecklistOpenButtonAsync(
+        long chatId,
+        string data,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var parts = data.Split(':');
+        var checklist = LoadChecklist(chatId);
+        if (parts.Length != 2 ||
+            checklist is null ||
+            !string.Equals(checklist.Token, parts[1], StringComparison.Ordinal) ||
+            messageId is not { } clickedMessageId ||
+            checklist.CopyMessageId != clickedMessageId)
+        {
+            await Send(chatId, "Этот список уже неактуален.", null, ct);
+            return;
+        }
+
+        if (checklist.MessageIds.Count > 0)
+        {
+            await Send(chatId, "Список с отметками уже открыт.", null, ct);
+            return;
+        }
+
         var pages = ChecklistPages(checklist);
         for (var pageIndex = 0; pageIndex < pages.Count; pageIndex++)
         {
-            var messageId = await _messenger.SendAsync(
+            var checklistMessageId = await _messenger.SendAsync(
                 chatId,
                 ChecklistPageText(pageIndex, pages.Count),
                 ChecklistKeyboard(checklist, pageIndex),
                 ct);
-            checklist.MessageIds.Add(messageId);
+            checklist.MessageIds.Add(checklistMessageId);
             SaveChecklist(chatId, checklist);
         }
     }

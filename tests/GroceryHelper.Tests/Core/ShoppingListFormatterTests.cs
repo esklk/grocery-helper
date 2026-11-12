@@ -35,6 +35,30 @@ public class ShoppingListFormatterTests
     }
 
     [Fact]
+    public void Copy_messages_wrap_checkbox_items_in_pre_and_escape_html()
+    {
+        var messages = ShoppingListFormatter.FormatCopyMessages(new[]
+        {
+            "Мак & сыр <3",
+            "Соус"
+        });
+
+        Assert.Equal(
+            "<pre>☐ Мак &amp; сыр &lt;3\n☐ Соус</pre>",
+            Assert.Single(messages));
+    }
+
+    [Fact]
+    public void Copy_messages_split_only_between_complete_items()
+    {
+        var messages = ShoppingListFormatter.FormatCopyMessages(new[] { "Первый", "Второй", "Третий" }, 10);
+
+        Assert.Equal(
+            new[] { "<pre>☐ Первый</pre>", "<pre>☐ Второй</pre>", "<pre>☐ Третий</pre>" },
+            messages);
+    }
+
+    [Fact]
     public void Item_with_both_quantity_and_unquantified_sources_shows_extra()
     {
         var text = Assert.Single(ShoppingListFormatter.Format(L(

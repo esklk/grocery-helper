@@ -6,6 +6,7 @@ public sealed class ShoppingChecklist
 
     public string Token { get; set; } = "";
     public List<ShoppingChecklistItem> Items { get; set; } = new();
+    public int? CopyMessageId { get; set; }
     public List<int> MessageIds { get; set; } = new();
     public bool? ShowCheckedItems { get; set; }
 }

@@ -511,11 +511,10 @@ public sealed class ConversationEngine
                 ? Buttons.Rows(new[] { new Button("Открыть список с отметками", $"co:{checklist.Token}") })
                 : null;
             var messageId = await _messenger.SendAsync(chatId, copyMessages[index], keyboard, ct);
+            checklist.CopyMessageIds.Add(messageId);
             if (isLastMessage)
-            {
                 checklist.CopyMessageId = messageId;
-                SaveChecklist(chatId, checklist);
-            }
+            SaveChecklist(chatId, checklist);
         }
     }
 
@@ -542,6 +541,14 @@ public sealed class ConversationEngine
             await Send(chatId, "Список с отметками уже открыт.", null, ct);
             return;
         }
+
+        var copyMessageIds = checklist.CopyMessageIds.Count > 0
+            ? checklist.CopyMessageIds
+            : checklist.CopyMessageId is { } singleCopyMessageId
+                ? new List<int> { singleCopyMessageId }
+                : new List<int>();
+        foreach (var copyMessageId in copyMessageIds)
+            await _messenger.DeleteMessageAsync(chatId, copyMessageId, ct);
 
         var pages = ChecklistPages(checklist);
         for (var pageIndex = 0; pageIndex < pages.Count; pageIndex++)

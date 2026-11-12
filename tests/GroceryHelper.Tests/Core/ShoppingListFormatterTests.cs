@@ -35,7 +35,7 @@ public class ShoppingListFormatterTests
     }
 
     [Fact]
-    public void Copy_messages_wrap_checkbox_items_in_pre_and_escape_html()
+    public void Copy_messages_wrap_plain_items_in_pre_and_escape_html()
     {
         var messages = ShoppingListFormatter.FormatCopyMessages(new[]
         {
@@ -44,7 +44,7 @@ public class ShoppingListFormatterTests
         });
 
         Assert.Equal(
-            "<pre>☐ Мак &amp; сыр &lt;3\n☐ Соус</pre>",
+            "<pre>Мак &amp; сыр &lt;3\nСоус</pre>",
             Assert.Single(messages));
     }
 
@@ -54,7 +54,7 @@ public class ShoppingListFormatterTests
         var messages = ShoppingListFormatter.FormatCopyMessages(new[] { "Первый", "Второй", "Третий" }, 10);
 
         Assert.Equal(
-            new[] { "<pre>☐ Первый</pre>", "<pre>☐ Второй</pre>", "<pre>☐ Третий</pre>" },
+            new[] { "<pre>Первый</pre>", "<pre>Второй</pre>", "<pre>Третий</pre>" },
             messages);
     }
 

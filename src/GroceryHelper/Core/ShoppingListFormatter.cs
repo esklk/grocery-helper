@@ -31,7 +31,7 @@ public static class ShoppingListFormatter
 
         foreach (var item in items)
         {
-            var line = $"☐ {item}";
+            var line = item;
             if (line.Length > maxLen)
                 throw new ArgumentException("A shopping-list item exceeds the Telegram message limit.", nameof(items));
 

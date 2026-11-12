@@ -14,22 +14,24 @@ interactive checklist as an optional mode.
 
 ## Proposed user experience
 
-- After a shopping list is ready, send one text message containing the complete list in a
-  Telegram code block. Telegram's code-block UI provides a built-in copy action.
+- After a shopping list is ready, send the complete list in a Telegram code block.
+  Telegram's code-block UI provides a built-in copy action; exceptionally long lists may
+  span multiple messages.
 - Put one product on each line, in the existing shopping/category order, without category
   headings. Prefix each line with an unchecked box:
 
   ```text
-  ☐ Картошка х2 + 500 г + ещё в: суп
-  ☐ Молоко 0,5 л
-  ☐ Чеснок (борщ х2)
+  Картошка х2 + 500 г + ещё в: суп
+  Молоко 0,5 л
+  Чеснок (борщ х2)
   ```
 
-- Preserve the current product text, quantities, units, and source details. The checkbox
-  is a plain-text `☐` character, not a native Notes checklist control.
+- Preserve the current product text, quantities, units, and source details. Do not prefix
+  the lines with checkbox symbols.
 - Add one inline button below the message: **Открыть список с отметками**.
 - Tapping it opens the existing interactive checklist, with its current pagination,
-  checked-item behavior, and visibility control. The copyable message stays available.
+  checked-item behavior, and visibility control. Delete the copyable message(s) after
+  opening the interactive mode.
 - The interactive checklist is created from the same saved list as the copyable message,
   so checked states and ordering are consistent between the two representations.
 - If the shopping list is empty, send `Список пуст.` and do not show the mode button.
@@ -54,8 +56,8 @@ each part separately; Telegram cannot provide one copy action spanning multiple 
 
 ## Acceptance criteria
 
-1. A non-empty list is sent as one or more code blocks with one `☐`-prefixed product per
-   line; the usual list fits in one message.
+1. A non-empty list is sent as one or more code blocks with one product per line and no
+   checkbox symbols; the usual list fits in one message.
 2. The copied text contains the full product display text and keeps the existing item
    order, with no category headings.
 3. The message has one button that opens the existing interactive checklist.
@@ -63,18 +65,19 @@ each part separately; Telegram cannot provide one copy action spanning multiple 
    visibility behavior and does not create duplicate pages on repeated taps.
 5. A callback from an older list cannot open or change the current checklist.
 6. An empty list still produces `Список пуст.` without an interactive-mode button.
-7. Tests cover code-block formatting/escaping, the button callback, stale callbacks, and
-   reopening the interactive mode.
+7. Tests cover code-block formatting/escaping, removal of copy messages on opening,
+   stale callbacks, and reopening the interactive mode.
 
 ## Implementation outline
 
-1. Add a formatter for the plain-text checkbox lines, reusing the existing display text
+1. Add a formatter for the plain-text product lines, reusing the existing display text
    and item ordering.
 2. At the end of list generation, persist the checklist and send the code-block message
    with an inline button carrying the active list token instead of immediately sending
    checklist pages.
 3. Handle the new callback by rendering the saved checklist through the existing
    interactive-list flow. Ensure repeated callbacks do not create duplicate pages.
-4. Preserve current callback validation and persistence for item toggles and visibility.
+4. Delete the copyable message(s) when opening the checklist, and preserve current
+   callback validation and persistence for item toggles and visibility.
 5. Add focused formatter and conversation tests, including the empty-list and stale-token
    cases.

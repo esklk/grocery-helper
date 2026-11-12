@@ -26,7 +26,7 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "Обед\n1. Драники х2");
 
         Assert.Contains("Все блюда распознаны: 1.", _messenger.Messages[0].Html);
-        Assert.Contains("<pre>☐ Картошка х8</pre>", _messenger.Last.Html);
+        Assert.Contains("<pre>Картошка х8</pre>", _messenger.Last.Html);
         Assert.Contains("Открыть список с отметками", _messenger.Last.ButtonTexts);
         await OpenChecklistAsync();
         Assert.Contains("⏹ Картошка х8", _messenger.Last.ButtonTexts);
@@ -43,12 +43,13 @@ public class ConversationEngineTests : IDisposable
 
         var copyMessage = _messenger.Last;
         var openData = Assert.Single(copyMessage.ButtonData);
-        Assert.Contains("<pre>☐ Картошка х4</pre>", copyMessage.Html);
+        Assert.Contains("<pre>Картошка х4</pre>", copyMessage.Html);
         await _engine.OnButtonAsync(Chat, openData, copyMessage.MessageId);
 
         var checklist = System.Text.Json.JsonSerializer.Deserialize<ShoppingChecklist>(_store.LoadChecklist(Chat)!);
         Assert.NotNull(checklist);
         Assert.Single(checklist.MessageIds);
+        Assert.Contains(copyMessage.MessageId, _messenger.DeletedMessageIds);
         Assert.Contains("⏹ Картошка х4", ProductButtonTexts(CurrentChecklistPage()));
 
         var messageCount = _messenger.Messages.Count;
@@ -280,7 +281,7 @@ public class ConversationEngineTests : IDisposable
 
         await _engine.OnButtonAsync(Chat, "skip", ingredientsPrompt.MessageId);
 
-        Assert.Contains("<pre>☐ Свёкла х2</pre>", _messenger.Last.Html);
+        Assert.Contains("<pre>Свёкла х2</pre>", _messenger.Last.Html);
         await OpenChecklistAsync();
         Assert.Contains("Список:", _messenger.Last.Html);
         Assert.Contains("⏹ Свёкла х2", _messenger.Last.ButtonTexts);
@@ -626,6 +627,33 @@ public class ConversationEngineTests : IDisposable
 
         await _engine.OnButtonAsync(Chat, oldOpenData, oldCopyMessage.MessageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Opening_checklist_deletes_all_copy_messages_for_a_long_list()
+    {
+        var ingredients = Enumerable.Range(0, 250)
+            .Select(index => new Ingredient($"Продукт {index:000} с длинным названием", 1m))
+            .ToArray();
+        _store.SaveDish(null, "Большое блюдо", ingredients);
+        foreach (var ingredient in ingredients)
+            _store.SetProductCategory(ingredient.Product, "Овощи");
+
+        await _engine.OnTextAsync(Chat, "Большое блюдо");
+
+        var copyMessages = _messenger.Messages
+            .Where(message => message.Html.StartsWith("<pre>", StringComparison.Ordinal))
+            .ToList();
+        Assert.True(copyMessages.Count > 1);
+        Assert.All(copyMessages, message => Assert.DoesNotContain("☐", message.Html));
+        var openData = Assert.Single(copyMessages[^1].ButtonData);
+
+        await _engine.OnButtonAsync(Chat, openData, copyMessages[^1].MessageId);
+
+        Assert.All(copyMessages, message => Assert.Contains(message.MessageId, _messenger.DeletedMessageIds));
+        var checklist = System.Text.Json.JsonSerializer.Deserialize<ShoppingChecklist>(_store.LoadChecklist(Chat)!);
+        Assert.NotNull(checklist);
+        Assert.True(checklist.MessageIds.Count > 1);
     }
 
     private static string[] ProductButtonTexts(Sent message)

@@ -17,3 +17,5 @@ public sealed record DishAlias(string NameKey, string DisplayName);
 public sealed record PlannedDish(Dish Dish, int Meals);
 
 public sealed record ProductInfo(long Id, string Name, string Category);
+
+public sealed record ProductCategoryAssignment(string Product, string Category);

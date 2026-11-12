@@ -40,6 +40,7 @@ public class ConversationEngineTests : IDisposable
         Assert.Equal(new[] { Chat }, _messenger.TypingChats);
 
         await _engine.OnTextAsync(Chat, "Картошка 2", messageId: 42);
+        Assert.Equal(1, _llm.BatchCategoryCalls);
         Assert.Contains(42, _messenger.DeletedMessageIds);
         Assert.Contains("c:1", _messenger.Last.ButtonData);
 
@@ -51,6 +52,49 @@ public class ConversationEngineTests : IDisposable
         Assert.Equal("Картошка",
             Assert.Single(_store.GetDish(Assert.Single(_store.ListDishes(null)).Id)!.Ingredients).Product);
         Assert.Null(_store.LoadSession(Chat));
+    }
+
+    [Fact]
+    public async Task Valid_batch_categories_are_saved_without_user_approval()
+    {
+        _llm.BatchCategories = new[]
+        {
+            new ProductCategoryAssignment("Молоко", "Молочка"),
+            new ProductCategoryAssignment("Картошка", "Овощи")
+        };
+
+        await _engine.OnTextAsync(Chat, "Драники");
+        await _engine.OnTextAsync(Chat, "Картошка 2\nМолоко 1");
+
+        Assert.Equal(new[] { "Картошка", "Молоко" }, _llm.LastBatchProducts);
+        Assert.Equal(1, _llm.BatchCategoryCalls);
+        Assert.Equal(0, _llm.SingleCategoryCalls);
+        Assert.Equal("Овощи", _store.GetProductCategory("Картошка"));
+        Assert.Equal("Молочка", _store.GetProductCategory("Молоко"));
+        var notification = Assert.Single(_messenger.Messages, message =>
+            message.Html.Contains("автоматически распределены", StringComparison.Ordinal));
+        Assert.Contains("Картошка — Овощи", notification.Html);
+        Assert.Contains("Молоко — Молочка", notification.Html);
+        Assert.DoesNotContain(_messenger.Messages, message =>
+            message.Html.StartsWith("В какой категории продукт", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Incomplete_batch_categories_fall_back_without_partial_writes()
+    {
+        _llm.BatchCategories = new[]
+        {
+            new ProductCategoryAssignment("Картошка", "Овощи")
+        };
+
+        await _engine.OnTextAsync(Chat, "Драники");
+        await _engine.OnTextAsync(Chat, "Картошка 2\nМолоко 1");
+
+        Assert.Equal(1, _llm.BatchCategoryCalls);
+        Assert.Null(_store.GetProductCategory("Картошка"));
+        Assert.Null(_store.GetProductCategory("Молоко"));
+        Assert.Contains("В какой категории продукт", _messenger.Last.Html);
+        Assert.Equal(1, _llm.SingleCategoryCalls);
     }
 
     [Fact]
@@ -99,6 +143,8 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "Драники");
         await _engine.OnTextAsync(Chat, "Картошка 2");
 
+        Assert.Equal(0, _llm.BatchCategoryCalls);
+        Assert.Equal(0, _llm.SingleCategoryCalls);
         Assert.Contains("⏹ Картошка х4", _messenger.Last.ButtonTexts);
     }
 

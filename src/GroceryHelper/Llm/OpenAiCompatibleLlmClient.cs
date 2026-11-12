@@ -2,6 +2,7 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using GroceryHelper.Core;
 using Microsoft.Extensions.Logging;
 
 namespace GroceryHelper.Llm;
@@ -49,6 +50,26 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
             string.Join("; ", categories) + ".";
         var content = await ChatAsync(system, product, ct);
         return content is null ? null : LlmResponseParser.PickCategory(content, categories);
+    }
+
+    public async Task<IReadOnlyList<ProductCategoryAssignment>?> SuggestCategoriesAsync(
+        IReadOnlyList<string> products,
+        IReadOnlyList<string> categories,
+        CancellationToken ct)
+    {
+        if (products.Count == 0) return Array.Empty<ProductCategoryAssignment>();
+
+        var system =
+            "Для каждого продукта из списка выбери ровно одну категорию магазина из разрешённого списка. " +
+            "Ответь только валидным JSON в формате {\"categories\":[{\"product\":\"...\",\"category\":\"...\"}]}. " +
+            "Включи каждый продукт ровно один раз, сохрани его название точно как во входном списке. " +
+            "В поле category укажи только точное название одной категории. Категории: " +
+            string.Join("; ", categories) + ".";
+        var user = JsonSerializer.Serialize(products);
+        var content = await ChatAsync(system, user, ct);
+        return content is null
+            ? null
+            : LlmResponseParser.ParseProductCategories(content, products, categories);
     }
 
     private async Task<string?> ChatAsync(string system, string user, CancellationToken ct)

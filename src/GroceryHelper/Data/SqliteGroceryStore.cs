@@ -234,16 +234,30 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
     {
         lock (_gate)
         {
-            Exec(
-                """
-                INSERT INTO products(name_key, name, category) VALUES(@key,@name,@category)
-                ON CONFLICT(name_key) DO UPDATE SET category=excluded.category
-                """,
-                ("@key", TextNormalizer.Normalize(product)),
-                ("@name", product.Trim()),
-                ("@category", category));
+            UpsertProductCategory(product, category);
         }
     }
+
+    public void SetProductCategories(IReadOnlyList<ProductCategoryAssignment> assignments)
+    {
+        lock (_gate)
+        {
+            using var transaction = _db.BeginTransaction();
+            foreach (var assignment in assignments)
+                UpsertProductCategory(assignment.Product, assignment.Category);
+            transaction.Commit();
+        }
+    }
+
+    private void UpsertProductCategory(string product, string category)
+        => Exec(
+            """
+            INSERT INTO products(name_key, name, category) VALUES(@key,@name,@category)
+            ON CONFLICT(name_key) DO UPDATE SET category=excluded.category
+            """,
+            ("@key", TextNormalizer.Normalize(product)),
+            ("@name", product.Trim()),
+            ("@category", category));
 
     public IReadOnlyList<ProductInfo> ListProducts(string? search)
     {

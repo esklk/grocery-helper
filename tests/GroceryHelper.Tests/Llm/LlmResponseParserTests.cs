@@ -1,3 +1,4 @@
+using GroceryHelper.Core;
 using GroceryHelper.Llm;
 
 namespace GroceryHelper.Tests.Llm;
@@ -45,4 +46,33 @@ public class LlmResponseParserTests
     [Fact]
     public void Unknown_answer_gives_null()
         => Assert.Null(LlmResponseParser.PickCategory("Не знаю", Categories));
+
+    [Fact]
+    public void Parses_complete_batch_and_returns_canonical_names_in_input_order()
+    {
+        var result = LlmResponseParser.ParseProductCategories(
+            """{"categories":[{"product":"молоко","category":"молочка"},{"product":"КАРТОШКА","category":"овощи"}]}""",
+            new[] { "Картошка", "Молоко" },
+            new[] { "Овощи", "Молочка" });
+
+        Assert.Equal(
+            new[]
+            {
+                new ProductCategoryAssignment("Картошка", "Овощи"),
+                new ProductCategoryAssignment("Молоко", "Молочка")
+            },
+            result);
+    }
+
+    [Theory]
+    [InlineData("not json")]
+    [InlineData("""{"categories":[{"product":"Картошка","category":"Овощи"}]}""")]
+    [InlineData("""{"categories":[{"product":"Картошка","category":"Овощи"},{"product":"картошка","category":"Хлеб"}]}""")]
+    [InlineData("""{"categories":[{"product":"Картошка","category":"Неизвестно"},{"product":"Молоко","category":"Молочка"}]}""")]
+    [InlineData("""{"categories":[{"product":"Картошка","category":"Овощи"},{"product":"Молоко","category":"Молочка"},{"product":"Лук","category":"Овощи"}]}""")]
+    public void Invalid_batch_responses_give_null(string response)
+        => Assert.Null(LlmResponseParser.ParseProductCategories(
+            response,
+            new[] { "Картошка", "Молоко" },
+            new[] { "Овощи", "Молочка", "Хлеб" }));
 }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text;
+using GroceryHelper.Core;
 using GroceryHelper.Llm;
 
 namespace GroceryHelper.Tests.Llm;
@@ -60,6 +61,54 @@ public class OpenAiCompatibleLlmClientTests
         Assert.Equal("Овощи", result);
         Assert.Equal("secret", handler.Request!.Headers.GetValues("api-key").Single());
         Assert.DoesNotContain("\"model\"", handler.Body);
+    }
+
+    [Fact]
+    public async Task Suggests_categories_for_all_products_in_one_request()
+    {
+        var products = new[] { "Картошка", "Молоко" };
+        var handler = new StubHandler
+        {
+            Respond = () => Ok(
+                """{"categories":[{"product":"Молоко","category":"Молочка"},{"product":"Картошка","category":"Овощи"}]}""")
+        };
+        var client = new OpenAiCompatibleLlmClient(
+            new HttpClient(handler),
+            new LlmOptions { Url = "https://llm.test/v1/chat/completions", ApiKey = "k", Model = "m" });
+
+        var result = await client.SuggestCategoriesAsync(
+            products,
+            new[] { "Овощи", "Молочка" },
+            CancellationToken.None);
+
+        Assert.Equal(
+            new[]
+            {
+                new ProductCategoryAssignment("Картошка", "Овощи"),
+                new ProductCategoryAssignment("Молоко", "Молочка")
+            },
+            result);
+        using var body = System.Text.Json.JsonDocument.Parse(handler.Body!);
+        var messages = body.RootElement.GetProperty("messages");
+        Assert.Equal(2, messages.GetArrayLength());
+        Assert.Contains("Молочка", messages[0].GetProperty("content").GetString());
+        Assert.Equal(
+            System.Text.Json.JsonSerializer.Serialize(products),
+            messages[1].GetProperty("content").GetString());
+    }
+
+    [Fact]
+    public async Task Invalid_batch_response_returns_null()
+    {
+        var handler = new StubHandler { Respond = () => Ok("""{"categories":[]}""") };
+        var client = new OpenAiCompatibleLlmClient(
+            new HttpClient(handler),
+            new LlmOptions { Url = "https://llm.test/v1/chat/completions", ApiKey = "k", Model = "m" });
+
+        Assert.Null(await client.SuggestCategoriesAsync(
+            new[] { "Картошка" },
+            new[] { "Овощи" },
+            CancellationToken.None));
     }
 
     [Fact]

@@ -259,7 +259,10 @@ public sealed class ConversationEngine
     {
         if (session.PlanStatusMessageId is not { } messageId) return;
 
-        var recognized = session.Lines.Count(line => line.DishId is not null);
+        var names = _store.GetDishNames();
+        var recognized = session.Lines.Count(line =>
+            line.DishId is not null ||
+            DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
         var status = complete
             ? session.SkippedCount == 0
                 ? $"Все блюда распознаны: {recognized}."

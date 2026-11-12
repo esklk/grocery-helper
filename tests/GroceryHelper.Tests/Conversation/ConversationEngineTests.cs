@@ -31,6 +31,33 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
+    public async Task Plan_status_counts_known_dishes_after_the_first_unrecognized_dish()
+    {
+        _store.SaveDish(null, "Бутерброд с авокадо и солёным лососем", Array.Empty<Ingredient>());
+        _store.SaveDish(null, "Карбонара", Array.Empty<Ingredient>());
+        _store.SaveDish(null, "Бурито с тунцом", Array.Empty<Ingredient>());
+        _store.SaveDish(null, "Сырники с маскарпоне и джемом", Array.Empty<Ingredient>());
+
+        await _engine.OnTextAsync(
+            Chat,
+            """
+            Завтрак
+            1. Бутерброд с авокадо и солёным лососем х3
+
+            Обед
+            2. Карбонара х2
+            3. Рис овощи ипалтус х2
+
+            Ужин
+            1. Онигири с запеченым лососем х2
+            2. Бурито с тунцом х2
+            3. Сырники с маскарпоне и джемом х3
+            """);
+
+        Assert.Contains("Распознано блюд: 6. В базе: 4, нужно уточнить: 2.", _messenger.Messages[0].Html);
+    }
+
+    [Fact]
     public async Task Unknown_dish_asks_for_ingredients_then_category_then_builds_list()
     {
         await _engine.OnTextAsync(Chat, "Драники");
@@ -185,6 +212,42 @@ public class ConversationEngineTests : IDisposable
         Assert.Contains("Новое блюдо", _messenger.Last.Html);
         Assert.Single(_store.ListDishes(null));
         Assert.NotEqual(0, id);
+    }
+
+    [Fact]
+    public async Task Skipping_new_dish_after_suggestion_continues_with_remaining_dishes()
+    {
+        _store.SaveDish(null, "Паэлья с курицей и овощами", Array.Empty<Ingredient>());
+        _store.SaveDish(null, "Драники", Array.Empty<Ingredient>());
+
+        await _engine.OnTextAsync(Chat, "Драники\nПаэлья с курицей\nБорщ");
+        var matchPrompt = _messenger.Last;
+        await _engine.OnButtonAsync(Chat, "m:new", matchPrompt.MessageId);
+        var ingredientsPrompt = _messenger.Last;
+
+        await _engine.OnButtonAsync(Chat, "skip", ingredientsPrompt.MessageId);
+
+        Assert.Contains("Новое блюдо: <b>Борщ</b>", _messenger.Last.Html);
+        Assert.Contains("Пропущено: 1", _messenger.Messages[0].Html);
+    }
+
+    [Fact]
+    public async Task Skipping_new_dish_after_suggestion_keeps_later_known_dish_in_list()
+    {
+        _store.SaveDish(null, "Паэлья с курицей и овощами", Array.Empty<Ingredient>());
+        _store.SaveDish(null, "Борщ", new[] { new Ingredient("Свёкла", 1m) });
+        _store.SetProductCategory("Свёкла", "Овощи");
+
+        await _engine.OnTextAsync(Chat, "Паэлья с курицей\nБорщ");
+        var matchPrompt = _messenger.Last;
+        await _engine.OnButtonAsync(Chat, "m:new", matchPrompt.MessageId);
+        var ingredientsPrompt = _messenger.Last;
+
+        await _engine.OnButtonAsync(Chat, "skip", ingredientsPrompt.MessageId);
+
+        Assert.Contains("Список:", _messenger.Last.Html);
+        Assert.Contains("⏹ Свёкла х2", _messenger.Last.ButtonTexts);
+        Assert.Contains("пропущено: 1", _messenger.Messages[0].Html);
     }
 
     [Fact]

@@ -570,9 +570,10 @@ public sealed class ConversationEngine
             return;
         }
 
+        var previousPages = ChecklistPageViews(checklist);
         item.Checked = !item.Checked;
         SaveChecklist(chatId, checklist);
-        await RefreshChecklistMessagesAsync(chatId, checklist, ct);
+        await UpdateChecklistMessagesAsync(chatId, checklist, previousPages, ct);
     }
 
     private async Task RefreshChecklistMessagesAsync(
@@ -595,6 +596,58 @@ public sealed class ConversationEngine
                 chatId,
                 ChecklistPageText(index, pages.Count),
                 ChecklistKeyboard(checklist, index),
+                ct);
+            checklist.MessageIds.Add(messageId);
+            SaveChecklist(chatId, checklist);
+        }
+    }
+
+    private async Task UpdateChecklistMessagesAsync(
+        long chatId,
+        ShoppingChecklist checklist,
+        IReadOnlyList<ChecklistPageView> previousPages,
+        CancellationToken ct)
+    {
+        var pages = ChecklistPages(checklist);
+        var currentPages = Enumerable.Range(0, pages.Count)
+            .Select(index => new ChecklistPageView(
+                ChecklistPageText(index, pages.Count),
+                ChecklistKeyboard(checklist, index)))
+            .ToList();
+        var retainedPageCount = Math.Min(checklist.MessageIds.Count, currentPages.Count);
+
+        if (checklist.MessageIds.Count > currentPages.Count)
+        {
+            var messageIdsToDelete = checklist.MessageIds.Skip(currentPages.Count).ToList();
+            await Task.WhenAll(messageIdsToDelete.Select(
+                messageId => _messenger.DeleteMessageAsync(chatId, messageId, ct)));
+            checklist.MessageIds.RemoveRange(currentPages.Count, messageIdsToDelete.Count);
+            SaveChecklist(chatId, checklist);
+        }
+
+        for (var index = 0; index < retainedPageCount; index++)
+        {
+            var previous = previousPages[index];
+            var current = currentPages[index];
+            if (previous.Text == current.Text && SameKeyboard(previous.Keyboard, current.Keyboard)) continue;
+
+            if (previous.Text == current.Text)
+                await _messenger.EditReplyMarkupAsync(chatId, checklist.MessageIds[index], current.Keyboard, ct);
+            else
+                await _messenger.EditMessageAsync(
+                    chatId,
+                    checklist.MessageIds[index],
+                    current.Text,
+                    current.Keyboard,
+                    ct);
+        }
+
+        for (var index = checklist.MessageIds.Count; index < currentPages.Count; index++)
+        {
+            var messageId = await _messenger.SendAsync(
+                chatId,
+                currentPages[index].Text,
+                currentPages[index].Keyboard,
                 ct);
             checklist.MessageIds.Add(messageId);
             SaveChecklist(chatId, checklist);
@@ -639,6 +692,16 @@ public sealed class ConversationEngine
                 ? $"Список: 1/{pageCount}"
                 : $"Продолжение списка: {pageIndex + 1}/{pageCount}";
 
+    private static List<ChecklistPageView> ChecklistPageViews(ShoppingChecklist checklist)
+    {
+        var pageCount = ChecklistPages(checklist).Count;
+        return Enumerable.Range(0, checklist.MessageIds.Count)
+            .Select(index => new ChecklistPageView(
+                ChecklistPageText(index, pageCount),
+                ChecklistKeyboard(checklist, index)))
+            .ToList();
+    }
+
     private static IReadOnlyList<IReadOnlyList<Button>> ChecklistKeyboard(
         ShoppingChecklist checklist,
         int pageIndex)
@@ -664,6 +727,16 @@ public sealed class ConversationEngine
 
         return rows;
     }
+
+    private static bool SameKeyboard(
+        IReadOnlyList<IReadOnlyList<Button>> left,
+        IReadOnlyList<IReadOnlyList<Button>> right)
+        => left.Count == right.Count &&
+           left.Zip(right).All(rows => rows.First.SequenceEqual(rows.Second));
+
+    private sealed record ChecklistPageView(
+        string Text,
+        IReadOnlyList<IReadOnlyList<Button>> Keyboard);
 
     private Task<int> Send(
         long chatId,

@@ -343,15 +343,20 @@ public class ConversationEngineTests : IDisposable
         var originalTexts = ProductButtonTexts(initial);
         Assert.Equal(new[] { "⏹ Капуста х2", "⏹ Картошка х2", "⏹ Молоко х2" }, originalTexts);
         var potatoData = ProductButtonData(initial).ElementAt(1);
+        _messenger.EditedMessageIds.Clear();
 
         await _engine.OnButtonAsync(Chat, potatoData, initial.MessageId);
 
         var afterCheck = CurrentChecklistPage();
+        Assert.Equal(initial.MessageId, afterCheck.MessageId);
+        Assert.Equal(new[] { initial.MessageId }, _messenger.EditedMessageIds);
         Assert.Equal(new[] { "⏹ Капуста х2", "⏹ Молоко х2" }, ProductButtonTexts(afterCheck));
         var showData = afterCheck.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        _messenger.EditedMessageIds.Clear();
         await _engine.OnButtonAsync(Chat, showData, afterCheck.MessageId);
 
         afterCheck = CurrentChecklistPage();
+        Assert.NotEqual(initial.MessageId, afterCheck.MessageId);
         Assert.Equal(
             new[] { "⏹ Капуста х2", "⏹ Молоко х2", "✅ Картошка х2" },
             ProductButtonTexts(afterCheck));
@@ -367,7 +372,7 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task Checklist_refreshes_every_page_when_an_item_moves_across_page_boundary()
+    public async Task Checklist_updates_pages_in_place_when_an_item_moves_across_page_boundary()
     {
         var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
             .Select(index => new Ingredient($"Продукт {index:00}", 1m))
@@ -386,22 +391,54 @@ public class ConversationEngineTests : IDisposable
         var showData = pages[0].ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, showData, pages[0].MessageId);
         var currentPages = CurrentChecklistPages();
+        var currentPageIds = currentPages.Select(page => page.MessageId).ToArray();
         var checkedData = ProductButtonData(currentPages[0]).First();
 
+        _messenger.EditedMessageIds.Clear();
+        var deletedCountBeforeToggle = _messenger.DeletedMessageIds.Count;
         await _engine.OnButtonAsync(Chat, checkedData, currentPages[0].MessageId);
 
         currentPages = CurrentChecklistPages();
         Assert.Equal(2, currentPages.Count);
+        Assert.Equal(currentPageIds, currentPages.Select(page => page.MessageId));
         Assert.All(pages, page => Assert.Contains(page.MessageId, _messenger.DeletedMessageIds));
-        Assert.All(currentPages, page => Assert.DoesNotContain(page.MessageId, pages.Select(old => old.MessageId)));
+        Assert.Equal(deletedCountBeforeToggle, _messenger.DeletedMessageIds.Count);
         Assert.DoesNotContain(
             "✅ Продукт 00 х2",
             ProductButtonTexts(currentPages[0]));
         Assert.Contains(
             "✅ Продукт 00 х2",
             ProductButtonTexts(currentPages[1]));
-        Assert.Empty(_messenger.EditedMessageIds);
+        Assert.Equal(currentPageIds, _messenger.EditedMessageIds);
         Assert.NotNull(_store.LoadChecklist(Chat));
+    }
+
+    [Fact]
+    public async Task Checklist_deletes_empty_following_page_when_checked_items_are_hidden()
+    {
+        var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
+            .Select(index => new Ingredient($"Продукт {index:00}", 1m))
+            .ToArray();
+        _store.SaveDish(null, "Большое блюдо", ingredients);
+        foreach (var ingredient in ingredients)
+            _store.SetProductCategory(ingredient.Product, "Овощи");
+
+        await _engine.OnTextAsync(Chat, "Большое блюдо");
+
+        var pages = CurrentChecklistPages();
+        Assert.Equal(2, pages.Count);
+        var firstPageId = pages[0].MessageId;
+        var secondPageId = pages[1].MessageId;
+        var onlyItemOnSecondPage = ProductButtonData(pages[1]).Single();
+
+        await _engine.OnButtonAsync(Chat, onlyItemOnSecondPage, secondPageId);
+
+        var currentPages = CurrentChecklistPages();
+        Assert.Single(currentPages);
+        Assert.Equal(firstPageId, currentPages[0].MessageId);
+        Assert.Equal("Список:", currentPages[0].Html);
+        Assert.Contains(secondPageId, _messenger.DeletedMessageIds);
+        Assert.DoesNotContain("Продукт 20", currentPages[0].ButtonTexts);
     }
 
     [Fact]
@@ -458,22 +495,24 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnButtonAsync(Chat, showData, firstPage.MessageId);
         var currentPages = CurrentChecklistPages();
         var itemData = ProductButtonData(currentPages[0]).First();
+        var idsBeforeItemToggle = currentPages.Select(page => page.MessageId).ToArray();
         await _engine.OnButtonAsync(Chat, itemData, currentPages[0].MessageId);
 
         var checkedItem = "✅ Продукт 00 х2";
+        currentPages = CurrentChecklistPages();
+        Assert.Equal(idsBeforeItemToggle, currentPages.Select(page => page.MessageId));
         Assert.Contains(
             checkedItem,
-            ProductButtonTexts(CurrentChecklistPages()[1]));
+            ProductButtonTexts(currentPages[1]));
 
-        currentPages = CurrentChecklistPages();
         var hideData = currentPages[0].ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         _messenger.MessageOperations.Clear();
         await _engine.OnButtonAsync(Chat, hideData, currentPages[0].MessageId);
 
         Assert.All(currentPages, page => Assert.Contains(page.MessageId, _messenger.DeletedMessageIds));
         Assert.Equal(
-            currentPages.Select(page => ("delete", page.MessageId)),
-            _messenger.MessageOperations);
+            currentPages.Select(page => ("delete", page.MessageId)).ToHashSet(),
+            _messenger.MessageOperations.ToHashSet());
         Assert.Contains("Список:", CurrentChecklistPage().Html);
         await _engine.OnButtonAsync(Chat, itemData, originalSecondPage.MessageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);
@@ -493,7 +532,7 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task Checklist_refreshes_all_pages_even_when_only_one_page_changes()
+    public async Task Checklist_edits_only_the_page_that_changes_after_an_item_toggle()
     {
         var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
             .Select(index => new Ingredient($"Продукт {index:00}", 1m))
@@ -514,12 +553,13 @@ public class ConversationEngineTests : IDisposable
         var previousPageIds = currentPages.Select(page => page.MessageId).ToArray();
         var lastItemOnFirstPage = ProductButtonData(currentPages[0]).Last();
         _messenger.EditedMessageIds.Clear();
+        _messenger.DeletedMessageIds.Clear();
 
         await _engine.OnButtonAsync(Chat, lastItemOnFirstPage, currentPages[0].MessageId);
 
-        Assert.Empty(_messenger.EditedMessageIds);
-        Assert.All(previousPageIds, id => Assert.Contains(id, _messenger.DeletedMessageIds));
-        Assert.All(CurrentChecklistPages(), page => Assert.DoesNotContain(page.MessageId, previousPageIds));
+        Assert.Equal(new[] { previousPageIds[0] }, _messenger.EditedMessageIds);
+        Assert.Empty(_messenger.DeletedMessageIds);
+        Assert.Equal(previousPageIds, CurrentChecklistPages().Select(page => page.MessageId));
     }
 
     [Fact]

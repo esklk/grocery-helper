@@ -10,6 +10,7 @@ public sealed class ShoppingChecklist
     public List<int> CopyMessageIds { get; set; } = new();
     public List<int> MessageIds { get; set; } = new();
     public bool? ShowCheckedItems { get; set; }
+    public int CurrentPage { get; set; }
 }
 
 public sealed class ShoppingChecklistItem

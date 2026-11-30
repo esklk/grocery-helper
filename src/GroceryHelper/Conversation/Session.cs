@@ -41,6 +41,11 @@ public sealed class Session
     public List<DishAlias> RenameAliases { get; set; } = new();
     public int RenameAliasPage { get; set; }
     public int? RenamePromptMessageId { get; set; }
+    public string? ListToken { get; set; }
+    public string? ListKind { get; set; }
+    public string? ListSearch { get; set; }
+    public int? ListMessageId { get; set; }
+    public int ListPage { get; set; }
 }
 
 public static class SessionStorage

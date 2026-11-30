@@ -380,24 +380,25 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnTextAsync(Chat, "Капуста\nМолоко\nКартошка");
         await OpenChecklistAsync();
 
-        var initial = _messenger.Last;
+        var initial = CurrentChecklistPage();
         var originalTexts = ProductButtonTexts(initial);
         Assert.Equal(new[] { "⏹ Капуста х2", "⏹ Картошка х2", "⏹ Молоко х2" }, originalTexts);
         var potatoData = ProductButtonData(initial).ElementAt(1);
-        _messenger.EditedMessageIds.Clear();
+        _messenger.EditedTextMessageIds.Clear();
 
         await _engine.OnButtonAsync(Chat, potatoData, initial.MessageId);
 
         var afterCheck = CurrentChecklistPage();
         Assert.Equal(initial.MessageId, afterCheck.MessageId);
-        Assert.Equal(new[] { initial.MessageId }, _messenger.EditedMessageIds);
+        Assert.Equal(new[] { initial.MessageId }, _messenger.EditedTextMessageIds);
         Assert.Equal(new[] { "⏹ Капуста х2", "⏹ Молоко х2" }, ProductButtonTexts(afterCheck));
         var showData = afterCheck.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        _messenger.EditedMessageIds.Clear();
+        _messenger.EditedTextMessageIds.Clear();
         await _engine.OnButtonAsync(Chat, showData, afterCheck.MessageId);
 
         afterCheck = CurrentChecklistPage();
-        Assert.NotEqual(initial.MessageId, afterCheck.MessageId);
+        Assert.Equal(initial.MessageId, afterCheck.MessageId);
+        Assert.Equal(new[] { initial.MessageId }, _messenger.EditedTextMessageIds);
         Assert.Equal(
             new[] { "⏹ Капуста х2", "⏹ Молоко х2", "✅ Картошка х2" },
             ProductButtonTexts(afterCheck));
@@ -407,13 +408,10 @@ public class ConversationEngineTests : IDisposable
         var checkedData = ProductButtonData(afterCheck).Last();
         await restarted.OnButtonAsync(Chat, checkedData, afterCheck.MessageId);
 
-        Assert.Equal(
-            originalTexts,
-            ProductButtonTexts(CurrentChecklistPage()));
+        Assert.Equal(originalTexts, ProductButtonTexts(CurrentChecklistPage()));
     }
-
     [Fact]
-    public async Task Checklist_updates_pages_in_place_when_an_item_moves_across_page_boundary()
+    public async Task Checklist_paginates_in_one_message_and_keeps_checked_item_on_next_page()
     {
         var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
             .Select(index => new Ingredient($"Продукт {index:00}", 1m))
@@ -423,40 +421,35 @@ public class ConversationEngineTests : IDisposable
             _store.SetProductCategory(ingredient.Product, "Овощи");
 
         await _engine.OnTextAsync(Chat, "Большое блюдо");
-
         await OpenChecklistAsync();
-        var pages = CurrentChecklistPages();
-        Assert.Equal(2, pages.Count);
-        Assert.Equal(20, ProductButtonTexts(pages[0]).Length);
-        Assert.Single(pages[1].ButtonTexts);
-        Assert.Equal("Продолжение списка: 2/2", pages[1].Html);
-        var showData = pages[0].ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        await _engine.OnButtonAsync(Chat, showData, pages[0].MessageId);
-        var currentPages = CurrentChecklistPages();
-        var currentPageIds = currentPages.Select(page => page.MessageId).ToArray();
-        var checkedData = ProductButtonData(currentPages[0]).First();
+        var firstPage = CurrentChecklistPage();
+        Assert.Equal(20, ProductButtonTexts(firstPage).Length);
+        Assert.Single(firstPage.ButtonData, data => data.StartsWith("cp:", StringComparison.Ordinal));
+        var messageId = firstPage.MessageId;
 
-        _messenger.EditedMessageIds.Clear();
-        var deletedCountBeforeToggle = _messenger.DeletedMessageIds.Count;
-        await _engine.OnButtonAsync(Chat, checkedData, currentPages[0].MessageId);
+        var showData = firstPage.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, showData, messageId);
+        firstPage = CurrentChecklistPage();
+        var checkedItemData = ProductButtonData(firstPage).First();
+        await _engine.OnButtonAsync(Chat, checkedItemData, messageId);
 
-        currentPages = CurrentChecklistPages();
-        Assert.Equal(2, currentPages.Count);
-        Assert.Equal(currentPageIds, currentPages.Select(page => page.MessageId));
-        Assert.All(pages, page => Assert.Contains(page.MessageId, _messenger.DeletedMessageIds));
-        Assert.Equal(deletedCountBeforeToggle, _messenger.DeletedMessageIds.Count);
-        Assert.DoesNotContain(
-            "✅ Продукт 00 х2",
-            ProductButtonTexts(currentPages[0]));
-        Assert.Contains(
-            "✅ Продукт 00 х2",
-            ProductButtonTexts(currentPages[1]));
-        Assert.Equal(currentPageIds, _messenger.EditedMessageIds);
-        Assert.NotNull(_store.LoadChecklist(Chat));
+        firstPage = CurrentChecklistPage();
+        Assert.Equal(messageId, firstPage.MessageId);
+        Assert.Equal(20, ProductButtonTexts(firstPage).Length);
+        Assert.DoesNotContain("✅ Продукт 00 х2", ProductButtonTexts(firstPage));
+        var nextData = firstPage.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
+
+        var secondPage = CurrentChecklistPage();
+        Assert.Equal(messageId, secondPage.MessageId);
+        Assert.Equal("Продолжение списка: 2/2", secondPage.Html);
+        Assert.Equal(new[] { "✅ Продукт 00 х2" }, ProductButtonTexts(secondPage));
+        Assert.Single(secondPage.ButtonData, data => data.StartsWith("cp:", StringComparison.Ordinal));
+        Assert.EndsWith(":0", secondPage.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal)));
+        Assert.Single(CurrentChecklistPages());
     }
-
     [Fact]
-    public async Task Checklist_deletes_empty_following_page_when_checked_items_are_hidden()
+    public async Task Checklist_removes_next_page_when_checked_items_are_hidden()
     {
         var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
             .Select(index => new Ingredient($"Продукт {index:00}", 1m))
@@ -466,24 +459,24 @@ public class ConversationEngineTests : IDisposable
             _store.SetProductCategory(ingredient.Product, "Овощи");
 
         await _engine.OnTextAsync(Chat, "Большое блюдо");
-
         await OpenChecklistAsync();
-        var pages = CurrentChecklistPages();
-        Assert.Equal(2, pages.Count);
-        var firstPageId = pages[0].MessageId;
-        var secondPageId = pages[1].MessageId;
-        var onlyItemOnSecondPage = ProductButtonData(pages[1]).Single();
+        var firstPage = CurrentChecklistPage();
+        var messageId = firstPage.MessageId;
+        var nextData = firstPage.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
 
-        await _engine.OnButtonAsync(Chat, onlyItemOnSecondPage, secondPageId);
+        var secondPage = CurrentChecklistPage();
+        Assert.Single(ProductButtonTexts(secondPage));
+        var lastItemData = ProductButtonData(secondPage).Single();
+        await _engine.OnButtonAsync(Chat, lastItemData, messageId);
 
-        var currentPages = CurrentChecklistPages();
-        Assert.Single(currentPages);
-        Assert.Equal(firstPageId, currentPages[0].MessageId);
-        Assert.Equal("Список:", currentPages[0].Html);
-        Assert.Contains(secondPageId, _messenger.DeletedMessageIds);
-        Assert.DoesNotContain("Продукт 20", currentPages[0].ButtonTexts);
+        var current = CurrentChecklistPage();
+        Assert.Equal(messageId, current.MessageId);
+        Assert.Equal("Список:", current.Html);
+        Assert.Equal(20, ProductButtonTexts(current).Length);
+        Assert.DoesNotContain(current.ButtonData, data => data.StartsWith("cp:", StringComparison.Ordinal));
+        Assert.Single(CurrentChecklistPages());
     }
-
     [Fact]
     public async Task Checklist_hides_checked_items_and_persists_visibility_across_restart()
     {
@@ -521,7 +514,7 @@ public class ConversationEngineTests : IDisposable
     }
 
     [Fact]
-    public async Task Checklist_visibility_reconciles_pages_when_checked_items_are_hidden_and_shown()
+    public async Task Checklist_visibility_edits_the_same_message_and_updates_pagination()
     {
         var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
             .Select(index => new Ingredient($"Продукт {index:00}", 1m))
@@ -531,53 +524,50 @@ public class ConversationEngineTests : IDisposable
             _store.SetProductCategory(ingredient.Product, "Овощи");
 
         await _engine.OnTextAsync(Chat, "Большое блюдо");
-
         await OpenChecklistAsync();
-        var pages = CurrentChecklistPages();
-        var firstPage = pages[0];
-        var originalSecondPage = pages[1];
-        var showData = firstPage.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        await _engine.OnButtonAsync(Chat, showData, firstPage.MessageId);
-        var currentPages = CurrentChecklistPages();
-        var itemData = ProductButtonData(currentPages[0]).First();
-        var idsBeforeItemToggle = currentPages.Select(page => page.MessageId).ToArray();
-        await _engine.OnButtonAsync(Chat, itemData, currentPages[0].MessageId);
+        var page = CurrentChecklistPage();
+        var messageId = page.MessageId;
+        var showData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, showData, messageId);
 
-        var checkedItem = "✅ Продукт 00 х2";
-        currentPages = CurrentChecklistPages();
-        Assert.Equal(idsBeforeItemToggle, currentPages.Select(page => page.MessageId));
-        Assert.Contains(
-            checkedItem,
-            ProductButtonTexts(currentPages[1]));
+        page = CurrentChecklistPage();
+        var itemData = ProductButtonData(page).First();
+        await _engine.OnButtonAsync(Chat, itemData, messageId);
+        page = CurrentChecklistPage();
+        Assert.Equal(messageId, page.MessageId);
+        Assert.Contains("cp:", page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal)));
 
-        var hideData = currentPages[0].ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        _messenger.MessageOperations.Clear();
-        await _engine.OnButtonAsync(Chat, hideData, currentPages[0].MessageId);
+        var nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
+        page = CurrentChecklistPage();
+        Assert.Contains("✅ Продукт 00 х2", ProductButtonTexts(page));
+        var previousData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, previousData, messageId);
 
-        Assert.All(currentPages, page => Assert.Contains(page.MessageId, _messenger.DeletedMessageIds));
-        Assert.Equal(
-            currentPages.Select(page => ("delete", page.MessageId)).ToHashSet(),
-            _messenger.MessageOperations.ToHashSet());
-        Assert.Contains("Список:", CurrentChecklistPage().Html);
-        await _engine.OnButtonAsync(Chat, itemData, originalSecondPage.MessageId);
+        page = CurrentChecklistPage();
+        var hideData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        var staleItemData = ProductButtonData(page).First();
+        await _engine.OnButtonAsync(Chat, hideData, messageId);
+        page = CurrentChecklistPage();
+        Assert.Equal(messageId, page.MessageId);
+        Assert.Equal("Список:", page.Html);
+        Assert.DoesNotContain(page.ButtonData, data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, staleItemData, messageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);
 
-        var currentFirstPage = CurrentChecklistPage();
-        var showAgainData = currentFirstPage.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        await _engine.OnButtonAsync(Chat, showAgainData, currentFirstPage.MessageId);
-
-        var currentChecklist = System.Text.Json.JsonSerializer.Deserialize<ShoppingChecklist>(_store.LoadChecklist(Chat)!);
-        Assert.NotNull(currentChecklist);
-        Assert.Equal(2, currentChecklist.MessageIds.Count);
-        var newSecondPageId = currentChecklist.MessageIds[1];
-        Assert.NotEqual(originalSecondPage.MessageId, newSecondPageId);
-        Assert.Contains(
-            checkedItem,
-            ProductButtonTexts(_messenger.Messages.Single(message => message.MessageId == newSecondPageId)));
+        var showAgainData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, showAgainData, messageId);
+        page = CurrentChecklistPage();
+        Assert.Equal(messageId, page.MessageId);
+        var showCheckedNext = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, showCheckedNext, messageId);
+        page = CurrentChecklistPage();
+        Assert.Equal(messageId, page.MessageId);
+        Assert.Contains("✅ Продукт 00 х2", ProductButtonTexts(page));
+        Assert.Single(CurrentChecklistPages());
     }
-
     [Fact]
-    public async Task Checklist_edits_only_the_page_that_changes_after_an_item_toggle()
+    public async Task Checklist_edits_single_message_when_items_change_across_page_boundary()
     {
         var ingredients = Enumerable.Range(0, ShoppingChecklist.ItemsPerPage + 1)
             .Select(index => new Ingredient($"Продукт {index:00}", 1m))
@@ -587,27 +577,26 @@ public class ConversationEngineTests : IDisposable
             _store.SetProductCategory(ingredient.Product, "Овощи");
 
         await _engine.OnTextAsync(Chat, "Большое блюдо");
-
         await OpenChecklistAsync();
-        var pages = CurrentChecklistPages();
-        var showData = pages[0].ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        await _engine.OnButtonAsync(Chat, showData, pages[0].MessageId);
-        var currentPages = CurrentChecklistPages();
-        var onlyItemOnSecondPage = ProductButtonData(currentPages[1]).Single();
-        await _engine.OnButtonAsync(Chat, onlyItemOnSecondPage, currentPages[1].MessageId);
-        currentPages = CurrentChecklistPages();
-        var previousPageIds = currentPages.Select(page => page.MessageId).ToArray();
-        var lastItemOnFirstPage = ProductButtonData(currentPages[0]).Last();
-        _messenger.EditedMessageIds.Clear();
+        var page = CurrentChecklistPage();
+        var messageId = page.MessageId;
+        var showData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, showData, messageId);
+        page = CurrentChecklistPage();
+        var nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
+        page = CurrentChecklistPage();
+        var lastItem = ProductButtonData(page).Single();
+        _messenger.EditedTextMessageIds.Clear();
         _messenger.DeletedMessageIds.Clear();
 
-        await _engine.OnButtonAsync(Chat, lastItemOnFirstPage, currentPages[0].MessageId);
+        await _engine.OnButtonAsync(Chat, lastItem, messageId);
 
-        Assert.Equal(new[] { previousPageIds[0] }, _messenger.EditedMessageIds);
+        Assert.Equal(new[] { messageId }, _messenger.EditedTextMessageIds);
         Assert.Empty(_messenger.DeletedMessageIds);
-        Assert.Equal(previousPageIds, CurrentChecklistPages().Select(page => page.MessageId));
+        Assert.Equal(messageId, CurrentChecklistPage().MessageId);
+        Assert.Single(CurrentChecklistPages());
     }
-
     [Fact]
     public async Task Checklist_callbacks_from_replaced_lists_are_rejected()
     {
@@ -653,7 +642,9 @@ public class ConversationEngineTests : IDisposable
         Assert.All(copyMessages, message => Assert.Contains(message.MessageId, _messenger.DeletedMessageIds));
         var checklist = System.Text.Json.JsonSerializer.Deserialize<ShoppingChecklist>(_store.LoadChecklist(Chat)!);
         Assert.NotNull(checklist);
-        Assert.True(checklist.MessageIds.Count > 1);
+        Assert.Single(checklist.MessageIds);
+        Assert.Equal(20, ProductButtonTexts(CurrentChecklistPage()).Length);
+        Assert.Contains(CurrentChecklistPage().ButtonData, data => data.StartsWith("cp:", StringComparison.Ordinal));
     }
 
     private static string[] ProductButtonTexts(Sent message)

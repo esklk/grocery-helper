@@ -297,15 +297,23 @@ public class CommandHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Products_command_lets_user_change_category()
+    public async Task Products_command_shows_details_and_lets_user_change_category()
     {
         _store.SetProductCategory("Картошка", "Овощи");
         var product = _store.ListProducts(null).Single();
 
         await _bot.OnTextAsync(Chat, "/products");
-        Assert.Contains($"p:{product.Id}", _messenger.Last.ButtonData);
+        var productList = _messenger.Last;
+        Assert.Contains($"p:{product.Id}", productList.ButtonData);
 
-        await _bot.OnButtonAsync(Chat, $"p:{product.Id}");
+        await _bot.OnButtonAsync(Chat, $"p:{product.Id}", messageId: productList.MessageId);
+        Assert.Contains(productList.MessageId, _messenger.DeletedMessageIds);
+        var details = _messenger.Last;
+        Assert.Contains($"pc:{product.Id}", details.ButtonData);
+        Assert.Contains($"pn:{product.Id}", details.ButtonData);
+        Assert.Contains($"pd:{product.Id}", details.ButtonData);
+
+        await _bot.OnButtonAsync(Chat, $"pc:{product.Id}", messageId: details.MessageId);
         var categoryPrompt = _messenger.Last;
         Assert.Contains("c:0", categoryPrompt.ButtonData);
 
@@ -313,7 +321,39 @@ public class CommandHandlerTests : IDisposable
 
         Assert.Equal("Заморозка", _store.GetProductCategory("Картошка"));
         Assert.Null(_store.LoadSession(Chat));
-        Assert.Equal(new[] { categoryPrompt.MessageId }, _messenger.DeletedMessageIds);
+        Assert.Contains(categoryPrompt.MessageId, _messenger.DeletedMessageIds);
+    }
+
+    [Fact]
+    public async Task Product_details_show_used_dishes_and_support_rename_and_delete()
+    {
+        var dishId = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        _store.SetProductCategory("Картошка", "Овощи");
+        var product = _store.ListProducts(null).Single();
+
+        await _bot.OnButtonAsync(Chat, $"p:{product.Id}");
+        var details = _messenger.Last;
+        Assert.Contains("Категория: Овощи", details.Html);
+        Assert.Contains("• Драники", details.Html);
+
+        await _bot.OnButtonAsync(Chat, $"pn:{product.Id}", messageId: details.MessageId);
+        var renamePrompt = _messenger.Last;
+        await _bot.OnTextAsync(Chat, "Картофель");
+
+        Assert.Equal("Картофель", _store.GetProduct(product.Id)!.Name);
+        Assert.Equal("Картофель", _store.GetDish(dishId)!.Ingredients.Single().Product);
+        Assert.Contains(renamePrompt.MessageId, _messenger.DeletedMessageIds);
+        Assert.Contains("Продукт переименован", _messenger.Last.Html);
+
+        await _bot.OnButtonAsync(Chat, $"p:{product.Id}");
+        var renamedDetails = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"pd:{product.Id}", messageId: renamedDetails.MessageId);
+        var deletePrompt = _messenger.Last;
+        Assert.Contains($"px:{product.Id}", deletePrompt.ButtonData);
+        await _bot.OnButtonAsync(Chat, $"px:{product.Id}", messageId: deletePrompt.MessageId);
+
+        Assert.Null(_store.GetProduct(product.Id));
+        Assert.Equal("Картофель", _store.GetDish(dishId)!.Ingredients.Single().Product);
     }
 
     [Fact]

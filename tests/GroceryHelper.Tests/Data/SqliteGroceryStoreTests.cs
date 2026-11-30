@@ -166,6 +166,38 @@ public class SqliteGroceryStoreTests
     }
 
     [Fact]
+    public void Renaming_product_updates_its_dish_ingredients_and_usage()
+    {
+        using var store = Create();
+        var dishId = store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        store.SetProductCategory("Картошка", "Овощи");
+        var product = Assert.Single(store.ListProducts(null));
+
+        Assert.Equal(new[] { new DishSummary(dishId, "Драники") }, store.GetDishesUsingProduct(product.Id));
+        Assert.True(store.TryRenameProduct(product.Id, "Картофель"));
+
+        Assert.Equal("Картофель", store.GetProduct(product.Id)!.Name);
+        Assert.Equal("Картофель", store.GetDish(dishId)!.Ingredients.Single().Product);
+        Assert.Equal("Овощи", store.GetProductCategory("картофель"));
+        Assert.Equal(new[] { new DishSummary(dishId, "Драники") }, store.GetDishesUsingProduct(product.Id));
+    }
+
+    [Fact]
+    public void Deleting_product_keeps_dish_ingredients_but_removes_product_from_catalogue()
+    {
+        using var store = Create();
+        var dishId = store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        store.SetProductCategory("Картошка", "Овощи");
+        var product = Assert.Single(store.ListProducts(null));
+
+        store.DeleteProduct(product.Id);
+
+        Assert.Null(store.GetProduct(product.Id));
+        Assert.Empty(store.ListProducts(null));
+        Assert.Equal("Картошка", store.GetDish(dishId)!.Ingredients.Single().Product);
+    }
+
+    [Fact]
     public void Batch_product_category_updates_commit_together()
     {
         using var store = Create();

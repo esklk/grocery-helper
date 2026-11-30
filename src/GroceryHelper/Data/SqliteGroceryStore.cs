@@ -293,6 +293,71 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         }
     }
 
+    public IReadOnlyList<DishSummary> GetDishesUsingProduct(long productId)
+    {
+        lock (_gate)
+        {
+            using var productCommand = Cmd("SELECT name_key FROM products WHERE id=@id", ("@id", productId));
+            var nameKey = productCommand.ExecuteScalar() as string;
+            if (nameKey is null) return Array.Empty<DishSummary>();
+
+            var dishes = new Dictionary<long, DishSummary>();
+            using var command = Cmd(
+                "SELECT d.id, d.name, i.product FROM dishes d JOIN ingredients i ON i.dish_id=d.id ORDER BY d.name COLLATE NOCASE");
+            using var reader = command.ExecuteReader();
+            while (reader.Read())
+            {
+                if (TextNormalizer.Normalize(reader.GetString(2)) == nameKey)
+                    dishes.TryAdd(reader.GetInt64(0), new DishSummary(reader.GetInt64(0), reader.GetString(1)));
+            }
+            return dishes.Values.ToList();
+        }
+    }
+
+    public bool TryRenameProduct(long id, string name)
+    {
+        var displayName = name.Trim();
+        var nameKey = TextNormalizer.Normalize(displayName);
+        if (nameKey.Length == 0) return false;
+
+        lock (_gate)
+        {
+            using var transaction = _db.BeginTransaction();
+            string oldNameKey;
+            using (var command = Cmd("SELECT name_key FROM products WHERE id=@id", ("@id", id)))
+            {
+                oldNameKey = command.ExecuteScalar() as string ?? "";
+                if (oldNameKey.Length == 0) return false;
+            }
+
+            using (var command = Cmd("SELECT id FROM products WHERE name_key=@key", ("@key", nameKey)))
+            {
+                var existingId = command.ExecuteScalar();
+                if (existingId is not null && Convert.ToInt64(existingId, CultureInfo.InvariantCulture) != id)
+                    return false;
+            }
+
+            Exec("UPDATE products SET name_key=@key, name=@name WHERE id=@id", ("@key", nameKey), ("@name", displayName), ("@id", id));
+            var affectedIngredients = new List<(long DishId, int Position)>();
+            using (var command = Cmd("SELECT dish_id, position, product FROM ingredients"))
+            using (var reader = command.ExecuteReader())
+                while (reader.Read())
+                    if (TextNormalizer.Normalize(reader.GetString(2)) == oldNameKey)
+                        affectedIngredients.Add((reader.GetInt64(0), reader.GetInt32(1)));
+            foreach (var ingredient in affectedIngredients)
+                Exec("UPDATE ingredients SET product=@name WHERE dish_id=@dishId AND position=@position",
+                    ("@name", displayName), ("@dishId", ingredient.DishId), ("@position", ingredient.Position));
+
+            transaction.Commit();
+            return true;
+        }
+    }
+
+    public void DeleteProduct(long id)
+    {
+        lock (_gate) Exec("DELETE FROM products WHERE id=@id", ("@id", id));
+    }
+
     public IReadOnlyList<string> GetCategoryOrder()
     {
         lock (_gate)

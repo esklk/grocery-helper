@@ -33,9 +33,12 @@ public sealed class CommandHandler
         if (!text.StartsWith('/'))
         {
             var session = SessionStorage.Load(_store, chatId);
-            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName)) return false;
+            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct)) return false;
 
-            await RenameDishFromTextAsync(chatId, session, text, ct);
+            if (session.Phase == Phase.RenamingProduct)
+                await RenameProductFromTextAsync(chatId, session, text, ct);
+            else
+                await RenameDishFromTextAsync(chatId, session, text, ct);
             return true;
         }
 
@@ -125,7 +128,19 @@ public sealed class CommandHandler
                 await MoveCategoryUpAsync(chatId, argument, messageId, ct);
                 return true;
             case "p":
-                await PickProductAsync(chatId, argument, ct);
+                await ShowProductAsync(chatId, argument, ct, messageId);
+                return true;
+            case "pc":
+                await BeginProductCategoryAsync(chatId, argument, messageId, ct);
+                return true;
+            case "pn":
+                await BeginProductRenameAsync(chatId, argument, messageId, ct);
+                return true;
+            case "pd":
+                await AskProductDeleteAsync(chatId, argument, messageId, ct);
+                return true;
+            case "px":
+                await DeleteProductAsync(chatId, argument, messageId, ct);
                 return true;
             default:
                 return false;
@@ -230,7 +245,7 @@ public sealed class CommandHandler
             count = items.Count;
             buttons.AddRange(items.Skip(page * ListPageSize).Take(ListPageSize)
                 .Select(product => new Button($"{product.Name} — {product.Category}", $"p:{product.Id}")));
-            prompt = "Выберите продукт, чтобы сменить категорию:";
+            prompt = "Выберите продукт:";
         }
 
         var pageCount = Math.Max(1, (count + ListPageSize - 1) / ListPageSize);
@@ -604,7 +619,7 @@ public sealed class CommandHandler
         await ShowPagedListAsync(chatId, "products", search, 0, null, ct);
     }
 
-    private async Task PickProductAsync(long chatId, string argument, CancellationToken ct)
+    private async Task ShowProductAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
     {
         var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
         if (product is null)
@@ -613,6 +628,26 @@ public sealed class CommandHandler
             return;
         }
 
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        var keyboard = Buttons.Rows(new[]
+        {
+            new Button("✏️ Категория", $"pc:{id}"),
+            new Button("✏️ Название", $"pn:{id}"),
+            new Button("🗑 Удалить", $"pd:{id}")
+        }, 2);
+        await Send(chatId, ProductInformation(product), keyboard, ct);
+    }
+
+    private async Task BeginProductCategoryAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    {
+        var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
+        if (product is null)
+        {
+            await Send(chatId, "Продукт не найден.", null, ct);
+            return;
+        }
+
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
         var session = new Session { Phase = Phase.ChoosingProductCategory, ProductForCategory = product.Name };
         SessionStorage.Save(_store, chatId, session);
         var buttons = _store.GetCategoryOrder()
@@ -623,6 +658,91 @@ public sealed class CommandHandler
             Buttons.Rows(buttons, 2),
             ct);
         SessionStorage.Save(_store, chatId, session);
+    }
+
+    private async Task BeginProductRenameAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    {
+        var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
+        if (product is null)
+        {
+            await Send(chatId, "Продукт не найден.", null, ct);
+            return;
+        }
+
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        var session = new Session { Phase = Phase.RenamingProduct, RenameProductId = id };
+        session.RenameProductPromptMessageId = await Send(
+            chatId,
+            $"Введите новое название для <b>{Esc(product.Name)}</b> или отмените действие (/cancel).",
+            null,
+            ct);
+        SessionStorage.Save(_store, chatId, session);
+    }
+
+    private async Task RenameProductFromTextAsync(long chatId, Session session, string text, CancellationToken ct)
+    {
+        var product = session.RenameProductId is { } id ? _store.GetProduct(id) : null;
+        if (product is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Продукт не найден.", null, ct);
+            return;
+        }
+
+        var name = text.Trim();
+        if (TextNormalizer.Normalize(name).Length == 0)
+        {
+            await Send(chatId, "Название не может быть пустым. Введите название ещё раз.", null, ct);
+            return;
+        }
+
+        if (!_store.TryRenameProduct(product.Id, name))
+        {
+            await Send(chatId, "Это название уже используется другим продуктом. Введите другое.", null, ct);
+            return;
+        }
+
+        await DeleteMessageIfKnownAsync(chatId, session.RenameProductPromptMessageId, ct);
+        SessionStorage.Clear(_store, chatId);
+        await Send(chatId, ProductInformation(_store.GetProduct(product.Id)!, true), null, ct);
+    }
+
+    private async Task AskProductDeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    {
+        var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
+        if (product is null)
+        {
+            await Send(chatId, "Продукт не найден.", null, ct);
+            return;
+        }
+
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await Send(chatId, $"Удалить продукт <b>{Esc(product.Name)}</b>? Это нельзя отменить.",
+            Buttons.Rows(new[] { new Button("Да, удалить", $"px:{id}") }), ct);
+    }
+
+    private async Task DeleteProductAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    {
+        var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
+        if (product is null)
+        {
+            await Send(chatId, "Продукт не найден.", null, ct);
+            return;
+        }
+
+        _store.DeleteProduct(product.Id);
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await Send(chatId, $"Продукт <b>{Esc(product.Name)}</b> удалён.", null, ct);
+    }
+
+    private string ProductInformation(ProductInfo product, bool renamed = false)
+    {
+        var dishes = _store.GetDishesUsingProduct(product.Id);
+        var dishList = dishes.Count == 0
+            ? "не используется ни в одном блюде."
+            : $"используется в блюдах:\n{Esc(string.Join("\n", dishes.Select(dish => $"• {dish.Name}")))}";
+        var confirmation = renamed ? "Продукт переименован.\n" : "";
+        return $"{confirmation}<b>{Esc(product.Name)}</b>\nКатегория: {Esc(product.Category)}\nПродукт {dishList}";
     }
 
     private Task<int> Send(

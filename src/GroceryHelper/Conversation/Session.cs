@@ -13,7 +13,8 @@ public enum Phase
     EditingDish,
     ChoosingProductCategory,
     ChoosingDishName,
-    RenamingDish
+    RenamingDish,
+    RenamingProduct
 }
 
 public sealed class PlannedLine
@@ -46,6 +47,8 @@ public sealed class Session
     public string? ListSearch { get; set; }
     public int? ListMessageId { get; set; }
     public int ListPage { get; set; }
+    public long? RenameProductId { get; set; }
+    public int? RenameProductPromptMessageId { get; set; }
 }
 
 public static class SessionStorage

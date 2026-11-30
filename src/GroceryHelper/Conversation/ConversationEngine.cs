@@ -753,7 +753,8 @@ public sealed class ConversationEngine
             })
             .ToList();
 
-        if (pageIndex == 0)
+        var pageCount = ChecklistPages(checklist).Count;
+        if (pageIndex == pageCount - 1)
             rows.Add(new[]
             {
                 new Button(
@@ -761,7 +762,6 @@ public sealed class ConversationEngine
                     $"cv:{checklist.Token}")
             });
 
-        var pageCount = ChecklistPages(checklist).Count;
         if (pageIndex > 0)
             rows.Add(new[] { new Button("⬅️ Предыдущая", $"cp:{checklist.Token}:{pageIndex - 1}") });
         if (pageIndex + 1 < pageCount)

@@ -425,10 +425,16 @@ public class ConversationEngineTests : IDisposable
         var firstPage = CurrentChecklistPage();
         Assert.Equal(20, ProductButtonTexts(firstPage).Length);
         Assert.Single(firstPage.ButtonData, data => data.StartsWith("cp:", StringComparison.Ordinal));
+        Assert.DoesNotContain(firstPage.ButtonData, data => data.StartsWith("cv:", StringComparison.Ordinal));
         var messageId = firstPage.MessageId;
 
-        var showData = firstPage.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        var nextData = firstPage.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
+        var lastPage = CurrentChecklistPage();
+        var showData = lastPage.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, showData, messageId);
+        var previousData = CurrentChecklistPage().ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, previousData, messageId);
         firstPage = CurrentChecklistPage();
         var checkedItemData = ProductButtonData(firstPage).First();
         await _engine.OnButtonAsync(Chat, checkedItemData, messageId);
@@ -437,7 +443,7 @@ public class ConversationEngineTests : IDisposable
         Assert.Equal(messageId, firstPage.MessageId);
         Assert.Equal(20, ProductButtonTexts(firstPage).Length);
         Assert.DoesNotContain("✅ Продукт 00 х2", ProductButtonTexts(firstPage));
-        var nextData = firstPage.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        nextData = firstPage.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, nextData, messageId);
 
         var secondPage = CurrentChecklistPage();
@@ -527,9 +533,15 @@ public class ConversationEngineTests : IDisposable
         await OpenChecklistAsync();
         var page = CurrentChecklistPage();
         var messageId = page.MessageId;
+        var nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
+        page = CurrentChecklistPage();
         var showData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, showData, messageId);
 
+        page = CurrentChecklistPage();
+        var previousData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, previousData, messageId);
         page = CurrentChecklistPage();
         var itemData = ProductButtonData(page).First();
         await _engine.OnButtonAsync(Chat, itemData, messageId);
@@ -537,16 +549,19 @@ public class ConversationEngineTests : IDisposable
         Assert.Equal(messageId, page.MessageId);
         Assert.Contains("cp:", page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal)));
 
-        var nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, nextData, messageId);
         page = CurrentChecklistPage();
         Assert.Contains("✅ Продукт 00 х2", ProductButtonTexts(page));
-        var previousData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        previousData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, previousData, messageId);
 
         page = CurrentChecklistPage();
+        nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, nextData, messageId);
+        page = CurrentChecklistPage();
         var hideData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        var staleItemData = ProductButtonData(page).First();
+        var staleItemData = ProductButtonData(page).Single();
         await _engine.OnButtonAsync(Chat, hideData, messageId);
         page = CurrentChecklistPage();
         Assert.Equal(messageId, page.MessageId);
@@ -580,11 +595,11 @@ public class ConversationEngineTests : IDisposable
         await OpenChecklistAsync();
         var page = CurrentChecklistPage();
         var messageId = page.MessageId;
-        var showData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
-        await _engine.OnButtonAsync(Chat, showData, messageId);
-        page = CurrentChecklistPage();
         var nextData = page.ButtonData.Single(data => data.StartsWith("cp:", StringComparison.Ordinal));
         await _engine.OnButtonAsync(Chat, nextData, messageId);
+        page = CurrentChecklistPage();
+        var showData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
+        await _engine.OnButtonAsync(Chat, showData, messageId);
         page = CurrentChecklistPage();
         var lastItem = ProductButtonData(page).Single();
         _messenger.EditedTextMessageIds.Clear();

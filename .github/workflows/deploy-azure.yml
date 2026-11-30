@@ -1,4 +1,5 @@
 name: Deploy specific version
+run-name: Deploy version ${{ inputs.version }}
 
 # Manual deploy / rollback of an already released version:
 # Actions -> Deploy specific version -> Run workflow. Releases are created by the "Release" workflow.

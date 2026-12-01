@@ -60,10 +60,70 @@ public sealed class CommandRouter
         return true;
     }
 
-    public Task<bool> TryHandleButtonAsync(
+    public async Task<bool> TryHandleButtonAsync(
         long chatId,
         string data,
         CancellationToken ct = default,
         int? messageId = null)
-        => _handler.TryHandleButtonAsync(chatId, data, ct, messageId);
+    {
+        var colon = data.IndexOf(':');
+        if (colon < 0)
+        {
+            return false;
+        }
+
+        var prefix = data[..colon];
+        var argument = data[(colon + 1)..];
+
+        switch (prefix)
+        {
+            case "dp":
+                await _handler.ChangeDishListPageAsync(chatId, argument, messageId, ct);
+                return true;
+            case "pp":
+                await _handler.ChangeProductListPageAsync(chatId, argument, messageId, ct);
+                return true;
+            case "d":
+                await _handler.ShowDishAsync(chatId, argument, ct, messageId);
+                return true;
+            case "de":
+                await _handler.BeginEditAsync(chatId, argument, messageId, ct);
+                return true;
+            case "rn":
+                await _handler.BeginRenameAsync(chatId, argument, messageId, ct);
+                return true;
+            case "ra":
+                await _handler.RenameFromAliasAsync(chatId, argument, messageId, ct);
+                return true;
+            case "rp":
+                await _handler.ChangeRenameAliasPageAsync(chatId, argument, messageId, ct);
+                return true;
+            case "dd":
+                await _handler.AskDeleteAsync(chatId, argument, messageId, ct);
+                return true;
+            case "dx":
+                await _handler.DeleteAsync(chatId, argument, messageId, ct);
+                return true;
+            case "cu":
+                await _handler.MoveCategoryUpAsync(chatId, argument, messageId, ct);
+                return true;
+            case "p":
+                await _handler.ShowProductAsync(chatId, argument, ct, messageId);
+                return true;
+            case "pc":
+                await _handler.BeginProductCategoryAsync(chatId, argument, messageId, ct);
+                return true;
+            case "pn":
+                await _handler.BeginProductRenameAsync(chatId, argument, messageId, ct);
+                return true;
+            case "pd":
+                await _handler.AskProductDeleteAsync(chatId, argument, messageId, ct);
+                return true;
+            case "px":
+                await _handler.DeleteProductAsync(chatId, argument, messageId, ct);
+                return true;
+            default:
+                return false;
+        }
+    }
 }

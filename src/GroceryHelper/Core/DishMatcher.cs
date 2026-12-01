@@ -1,11 +1,5 @@
 namespace GroceryHelper.Core;
 
-public enum MatchKind { Exact, Suggest, None }
-
-public sealed record MatchCandidate(long DishId, double Score);
-
-public sealed record MatchResult(MatchKind Kind, IReadOnlyList<MatchCandidate> Candidates);
-
 public static class DishMatcher
 {
     public const double SuggestThreshold = 0.35;

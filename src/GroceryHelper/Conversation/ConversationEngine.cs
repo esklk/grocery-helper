@@ -823,10 +823,6 @@ public sealed class ConversationEngine
         return rows;
     }
 
-    private sealed record ChecklistPageView(
-        string Text,
-        IReadOnlyList<IReadOnlyList<Button>> Keyboard);
-
     private Task<int> Send(
         long chatId,
         string html,

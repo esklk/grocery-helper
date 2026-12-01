@@ -14,11 +14,14 @@ public static class AdminListPresenters
             "Выберите блюдо:",
             "Блюд не найдено.",
             "dp",
+            "d");
+        return new AdminListPresenter<DishSummary>(
+            store,
+            messenger,
+            definition,
             store.ListDishes,
             dish => dish.Id,
-            dish => dish.Name,
-            "d");
-        return new AdminListPresenter<DishSummary>(store, messenger, definition);
+            dish => dish.Name);
     }
 
     public static AdminListPresenter<ProductInfo> CreateProducts(
@@ -30,10 +33,13 @@ public static class AdminListPresenters
             "Выберите продукт:",
             "Продуктов не найдено.",
             "pp",
+            "p");
+        return new AdminListPresenter<ProductInfo>(
+            store,
+            messenger,
+            definition,
             store.ListProducts,
             product => product.Id,
-            product => $"{product.Name} — {product.Category}",
-            "p");
-        return new AdminListPresenter<ProductInfo>(store, messenger, definition);
+            product => $"{product.Name} — {product.Category}");
     }
 }

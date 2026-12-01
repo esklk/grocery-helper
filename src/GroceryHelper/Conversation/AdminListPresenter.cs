@@ -10,15 +10,24 @@ public sealed class AdminListPresenter<T>
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
     private readonly AdminListDefinition<T> _definition;
+    private readonly Func<string?, IReadOnlyList<T>> _find;
+    private readonly Func<T, long> _id;
+    private readonly Func<T, string> _label;
 
     public AdminListPresenter(
         IGroceryStore store,
         IMessenger messenger,
-        AdminListDefinition<T> definition)
+        AdminListDefinition<T> definition,
+        Func<string?, IReadOnlyList<T>> find,
+        Func<T, long> id,
+        Func<T, string> label)
     {
         _store = store;
         _messenger = messenger;
         _definition = definition;
+        _find = find;
+        _id = id;
+        _label = label;
     }
 
     public Task ShowAsync(long chatId, string search, CancellationToken ct)
@@ -31,7 +40,7 @@ public sealed class AdminListPresenter<T>
         int? messageId,
         CancellationToken ct)
     {
-        var items = _definition.Find(search);
+        var items = _find(search);
         if (items.Count == 0 && messageId is null)
         {
             await _messenger.SendAsync(chatId, _definition.EmptyMessage, null, ct);
@@ -55,7 +64,7 @@ public sealed class AdminListPresenter<T>
         var buttons = items
             .Skip(page * PageSize)
             .Take(PageSize)
-            .Select(item => new Button(_definition.Label(item), $"{_definition.ItemCallbackPrefix}:{_definition.Id(item)}"))
+            .Select(item => new Button(_label(item), $"{_definition.ItemCallbackPrefix}:{_id(item)}"))
             .ToList();
         if (page > 0)
         {
@@ -98,7 +107,7 @@ public sealed class AdminListPresenter<T>
             return;
         }
 
-        var count = _definition.Find(session.ListSearch).Count;
+        var count = _find(session.ListSearch).Count;
         var pageCount = Math.Max(1, (count + PageSize - 1) / PageSize);
         if (page < 0 || page >= pageCount || (page != session.ListPage - 1 && page != session.ListPage + 1))
         {

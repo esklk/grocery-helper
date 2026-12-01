@@ -2,6 +2,7 @@ using GroceryHelper.Conversation;
 using GroceryHelper.Core;
 using GroceryHelper.Data;
 using GroceryHelper.Tests.Support;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace GroceryHelper.Tests.Conversation;
 
@@ -16,7 +17,7 @@ public class CommandHandlerTests : IDisposable
     {
         var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
         var commands = CreateCommandHandler();
-        _bot = new BotController(engine, commands);
+        _bot = new BotController(engine, new CommandRouter(commands));
     }
 
     public void Dispose() => _store.Dispose();
@@ -26,6 +27,21 @@ public class CommandHandlerTests : IDisposable
         var dishes = AdminListPresenters.CreateDishes(_store, _messenger);
         var products = AdminListPresenters.CreateProducts(_store, _messenger);
         return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
+    }
+
+    [Fact]
+    public void Bot_controller_can_be_resolved_from_dependency_injection()
+    {
+        var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
+        var commands = CreateCommandHandler();
+        using var services = new ServiceCollection()
+            .AddSingleton(engine)
+            .AddSingleton(commands)
+            .AddSingleton<CommandRouter>()
+            .AddSingleton<BotController>()
+            .BuildServiceProvider();
+
+        Assert.NotNull(services.GetRequiredService<BotController>());
     }
 
     [Fact]
@@ -257,7 +273,9 @@ public class CommandHandlerTests : IDisposable
         var aliasButton = _messenger.Last.ButtonData.Single(data =>
             data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
         var restartedCommands = CreateCommandHandler();
-        var restarted = new BotController(new ConversationEngine(_store, _messenger, new FakeLlm()), restartedCommands);
+        var restarted = new BotController(
+            new ConversationEngine(_store, _messenger, new FakeLlm()),
+            new CommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
 
@@ -394,7 +412,7 @@ public class CommandHandlerTests : IDisposable
         var restartedCommands = CreateCommandHandler();
         var restarted = new BotController(
             new ConversationEngine(_store, _messenger, new FakeLlm()),
-            restartedCommands);
+            new CommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
 

@@ -1,4 +1,5 @@
 using GroceryHelper.Conversation;
+using GroceryHelper.Conversation.State;
 using GroceryHelper.Core;
 using GroceryHelper.Data;
 using GroceryHelper.Tests.Support;
@@ -118,6 +119,17 @@ public class CommandHandlerTests : IDisposable
     }
 
     [Fact]
+    public void Session_storage_clears_obsolete_session_json()
+    {
+        _store.SaveSession(Chat, """{"Phase":3,"Lines":[]}""");
+
+        var session = SessionStorage.Load(_store, Chat);
+
+        Assert.Equal(InteractionKind.None, session.ActiveInteraction);
+        Assert.Null(_store.LoadSession(Chat));
+    }
+
+    [Fact]
     public async Task Categories_command_lists_order_and_up_button_moves_category()
     {
         await _bot.OnTextAsync(Chat, "/categories");
@@ -197,7 +209,7 @@ public class CommandHandlerTests : IDisposable
             new[] { new Ingredient("Картошка", 3m), new Ingredient("Яйцо", 1m) },
             _store.GetDish(id)!.Ingredients);
         Assert.Contains(99, _messenger.DeletedMessageIds);
-        Assert.Equal(Phase.AwaitingCategory, SessionStorage.Load(_store, Chat).Phase);
+        Assert.Equal(InteractionKind.AwaitingCategory, SessionStorage.Load(_store, Chat).ActiveInteraction);
         Assert.Contains("В какой категории продукт", _messenger.Last.Html);
 
         var categoryPrompt = _messenger.Last;
@@ -509,20 +521,23 @@ public class CommandHandlerTests : IDisposable
         _store.SetProductCategory("Картошка", "Овощи");
         var active = new Session
         {
-            Phase = Phase.ConfirmingMatch,
-            Lines = new List<PlannedLine> { new() { Name = "Паэлья", Meals = 3 } },
-            Candidates = new List<long> { 42 },
-            Cursor = 1
+            ActiveInteraction = InteractionKind.ConfirmingMatch,
+            Planning = new PlanningState
+            {
+                Lines = new List<PlannedLine> { new() { Name = "Паэлья", Meals = 3 } },
+                Candidates = new List<long> { 42 },
+                Cursor = 1
+            }
         };
         SessionStorage.Save(_store, Chat, active);
         await _bot.OnTextAsync(Chat, command);
 
         var after = SessionStorage.Load(_store, Chat);
-        Assert.Equal(active.Phase, after.Phase);
-        Assert.Equal(active.Cursor, after.Cursor);
-        Assert.Equal(active.Candidates, after.Candidates);
-        Assert.Equal(active.Lines.Select(line => (line.Name, line.Meals)), after.Lines.Select(line => (line.Name, line.Meals)));
-        Assert.Contains(command == "/dishes" ? "Выберите блюдо" : "Выберите продукт", _messenger.Last.Html);
+        Assert.Equal(active.ActiveInteraction, after.ActiveInteraction);
+        Assert.Equal(active.Planning!.Cursor, after.Planning!.Cursor);
+        Assert.Equal(active.Planning.Candidates, after.Planning.Candidates);
+        Assert.Equal(active.Planning.Lines.Select(line => (line.Name, line.Meals)), after.Planning.Lines.Select(line => (line.Name, line.Meals)));
+        Assert.Contains("Сначала завершите текущее действие", _messenger.Last.Html);
     }
 
     [Theory]
@@ -534,16 +549,16 @@ public class CommandHandlerTests : IDisposable
         _store.SetProductCategory("Картошка", "Овощи");
         var active = new Session
         {
-            Phase = Phase.EditingDish,
-            EditDishId = dishId
+            ActiveInteraction = InteractionKind.EditingDish,
+            DishEdit = new DishEditState { DishId = dishId }
         };
         SessionStorage.Save(_store, Chat, active);
         await _bot.OnTextAsync(Chat, command);
 
         var after = SessionStorage.Load(_store, Chat);
-        Assert.Equal(active.Phase, after.Phase);
-        Assert.Equal(active.EditDishId, after.EditDishId);
-        Assert.Contains(command == "/dishes" ? "Выберите блюдо" : "Выберите продукт", _messenger.Last.Html);
+        Assert.Equal(active.ActiveInteraction, after.ActiveInteraction);
+        Assert.Equal(active.DishEdit!.DishId, after.DishEdit!.DishId);
+        Assert.Contains("Сначала завершите текущее действие", _messenger.Last.Html);
     }
 
     [Fact]

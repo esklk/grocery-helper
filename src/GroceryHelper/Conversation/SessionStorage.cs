@@ -1,30 +1,42 @@
 using System.Text.Json;
+using GroceryHelper.Conversation.State;
 using GroceryHelper.Data;
 
 namespace GroceryHelper.Conversation;
 
 public static class SessionStorage
 {
+    private const int CurrentVersion = 1;
+
     public static Session Load(IGroceryStore store, long chatId)
     {
         var json = store.LoadSession(chatId);
         if (json is null)
         {
-            return new Session();
+            return NewSession();
         }
 
         try
         {
-            return JsonSerializer.Deserialize<Session>(json) ?? new Session();
+            var session = JsonSerializer.Deserialize<Session>(json);
+            if (session?.Version == CurrentVersion)
+            {
+                return session;
+            }
         }
         catch (JsonException)
         {
-            return new Session();
+            store.ClearSession(chatId);
+            return NewSession();
         }
+
+        store.ClearSession(chatId);
+        return NewSession();
     }
 
     public static void Save(IGroceryStore store, long chatId, Session session)
     {
+        session.Version = CurrentVersion;
         store.SaveSession(chatId, JsonSerializer.Serialize(session));
     }
 
@@ -32,4 +44,35 @@ public static class SessionStorage
     {
         store.ClearSession(chatId);
     }
+
+    public static bool TryStartModal(
+        IGroceryStore store,
+        long chatId,
+        InteractionKind kind,
+        out Session session)
+    {
+        session = Load(store, chatId);
+        var active = session.ActiveInteraction;
+        var isDishListTransition = active == InteractionKind.AdminList &&
+                                    session.AdminList?.Kind == AdminListKind.Dishes &&
+                                    kind is InteractionKind.EditingDish or
+                                    InteractionKind.ChoosingDishName or
+                                    InteractionKind.RenamingDish;
+        var isProductListTransition = active == InteractionKind.AdminList &&
+                                      session.AdminList?.Kind == AdminListKind.Products &&
+                                      kind is InteractionKind.ChoosingProductCategory or
+                                          InteractionKind.RenamingProduct;
+        if (active != InteractionKind.None &&
+            active != kind &&
+            !isDishListTransition &&
+            !isProductListTransition)
+        {
+            return false;
+        }
+
+        session.ActiveInteraction = kind;
+        return true;
+    }
+
+    private static Session NewSession() => new() { Version = CurrentVersion };
 }

@@ -1,4 +1,5 @@
 using GroceryHelper.Conversation;
+using GroceryHelper.Conversation.State;
 using GroceryHelper.Core;
 using GroceryHelper.Data;
 using GroceryHelper.Tests.Support;
@@ -700,7 +701,11 @@ public class ConversationEngineTests : IDisposable
     {
         var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
         _store.SetProductCategory("Картошка", "Овощи");
-        SessionStorage.Save(_store, Chat, new Session { Phase = Phase.EditingDish, EditDishId = id });
+        SessionStorage.Save(_store, Chat, new Session
+        {
+            ActiveInteraction = InteractionKind.EditingDish,
+            DishEdit = new DishEditState { DishId = id }
+        });
 
         await _engine.OnTextAsync(Chat, "Картошка 3\nЯйцо 1");
         await _engine.OnButtonAsync(Chat, "c:12");

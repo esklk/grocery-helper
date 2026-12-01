@@ -3,22 +3,6 @@ using GroceryHelper.Data;
 
 namespace GroceryHelper.Conversation;
 
-public enum AdminListKind
-{
-    Dishes,
-    Products
-}
-
-public sealed record AdminListDefinition<T>(
-    AdminListKind Kind,
-    string SelectionPrompt,
-    string EmptyMessage,
-    string PageCallbackPrefix,
-    Func<string?, IReadOnlyList<T>> Find,
-    Func<T, long> Id,
-    Func<T, string> Label,
-    string ItemCallbackPrefix);
-
 public sealed class AdminListPresenter
 {
     private const int PageSize = 20;

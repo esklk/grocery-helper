@@ -522,7 +522,7 @@ public class CommandHandlerTests : IDisposable
         Assert.Equal(active.Cursor, after.Cursor);
         Assert.Equal(active.Candidates, after.Candidates);
         Assert.Equal(active.Lines.Select(line => (line.Name, line.Meals)), after.Lines.Select(line => (line.Name, line.Meals)));
-        Assert.Contains(command == "/dishes" ? "Выберите блюдо" : "Выберите продукт", _messenger.Last.Html);
+        Assert.Contains("Сначала завершите текущее действие", _messenger.Last.Html);
     }
 
     [Theory]
@@ -543,7 +543,7 @@ public class CommandHandlerTests : IDisposable
         var after = SessionStorage.Load(_store, Chat);
         Assert.Equal(active.Phase, after.Phase);
         Assert.Equal(active.EditDishId, after.EditDishId);
-        Assert.Contains(command == "/dishes" ? "Выберите блюдо" : "Выберите продукт", _messenger.Last.Html);
+        Assert.Contains("Сначала завершите текущее действие", _messenger.Last.Html);
     }
 
     [Fact]

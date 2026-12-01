@@ -15,8 +15,26 @@ public sealed class CategoryOrderFlow
         _messenger = messenger;
     }
 
-    public Task HandleCommandAsync(long chatId, CancellationToken ct = default)
-        => ShowCategoriesAsync(chatId, ct);
+    public async Task HandleCommandAsync(long chatId, CancellationToken ct = default)
+    {
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.CategoryOrder,
+                out var session))
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
+        session.Phase = Phase.Idle;
+        SessionStorage.Save(_store, chatId, session);
+        await ShowCategoriesAsync(chatId, ct);
+    }
 
     public async Task<bool> TryHandleCallbackAsync(
         long chatId,

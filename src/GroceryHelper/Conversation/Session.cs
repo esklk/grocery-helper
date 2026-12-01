@@ -5,6 +5,15 @@ namespace GroceryHelper.Conversation;
 
 public sealed class Session
 {
+    public InteractionKind ActiveInteraction { get; set; }
+    public PlanningState? Planning { get; set; }
+    public DishEditState? DishEdit { get; set; }
+    public DishRenameState? DishRename { get; set; }
+    public ProductRenameState? ProductRename { get; set; }
+    public AdminListState? AdminList { get; set; }
+
+    // These properties remain the compatibility view used by the extracted flows.
+    // New persisted state is normalized through the concern states by SessionStorage.
     public Phase Phase { get; set; }
     public List<PlannedLine> Lines { get; set; } = new();
     public int Cursor { get; set; }

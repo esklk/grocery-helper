@@ -55,10 +55,24 @@ public sealed class AdminListPresenter<T>
             session.ListKind = _definition.Kind;
             session.ListSearch = search;
             session.ListPage = page;
+            session.AdminList = new AdminListState
+            {
+                Kind = _definition.Kind,
+                Token = session.ListToken,
+                Search = search,
+                Page = page
+            };
+            session.ActiveInteraction = _definition.Kind == AdminListKind.Dishes
+                ? InteractionKind.AdminDishList
+                : InteractionKind.AdminProductList;
         }
         else
         {
             session.ListPage = page;
+            if (session.AdminList is not null)
+            {
+                session.AdminList.Page = page;
+            }
         }
 
         var buttons = items

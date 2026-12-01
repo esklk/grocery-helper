@@ -111,6 +111,7 @@ public sealed class ConversationEngine
         var known = parsed.Count(line => DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
         var session = new Session
         {
+            ActiveInteraction = InteractionKind.Planning,
             Lines = parsed.Select(line => new PlannedLine { Name = line.Name, Meals = line.Meals }).ToList()
         };
 
@@ -165,6 +166,7 @@ public sealed class ConversationEngine
         CancellationToken ct)
     {
         session.Phase = Phase.ConfirmingMatch;
+        session.ActiveInteraction = InteractionKind.ConfirmingMatch;
         session.Candidates = match.Candidates.Select(candidate => candidate.DishId).ToList();
         SessionStorage.Save(_store, chatId, session);
 
@@ -211,6 +213,7 @@ public sealed class ConversationEngine
         _store.AddSynonym(id, line.Name);
         line.DishId = id;
         session.Phase = Phase.Idle;
+        session.ActiveInteraction = InteractionKind.None;
         session.Candidates.Clear();
         await AdvanceAsync(chatId, session, ct);
     }
@@ -218,6 +221,7 @@ public sealed class ConversationEngine
     private async Task BeginNewDishAsync(long chatId, Session session, PlannedLine line, CancellationToken ct)
     {
         session.Phase = Phase.AwaitingIngredients;
+        session.ActiveInteraction = InteractionKind.AwaitingIngredients;
         session.Candidates.Clear();
         SessionStorage.Save(_store, chatId, session);
 
@@ -258,6 +262,7 @@ public sealed class ConversationEngine
         var line = session.Lines[session.Cursor];
         line.DishId = _store.SaveDish(null, line.Name, ingredients);
         session.Phase = Phase.Idle;
+        session.ActiveInteraction = InteractionKind.None;
         session.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
@@ -273,6 +278,7 @@ public sealed class ConversationEngine
         session.Lines.RemoveAt(session.Cursor);
         session.SkippedCount++;
         session.Phase = Phase.Idle;
+        session.ActiveInteraction = InteractionKind.None;
         await AdvanceAsync(chatId, session, ct);
     }
 
@@ -442,6 +448,7 @@ public sealed class ConversationEngine
 
         _store.SaveDish(dish.Id, dish.Name, ingredients);
         session.Phase = Phase.Idle;
+        session.ActiveInteraction = InteractionKind.None;
         session.EditDishId = null;
         session.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
@@ -458,6 +465,7 @@ public sealed class ConversationEngine
             ct);
 
         session.Phase = Phase.AwaitingCategory;
+        session.ActiveInteraction = InteractionKind.AwaitingCategory;
         SessionStorage.Save(_store, chatId, session);
 
         var buttons = order
@@ -493,6 +501,7 @@ public sealed class ConversationEngine
         _store.SetProductCategory(session.PendingProducts[0], category);
         session.PendingProducts.RemoveAt(0);
         session.Phase = Phase.Idle;
+        session.ActiveInteraction = InteractionKind.None;
         await AfterCategoriesAsync(chatId, session, ct);
     }
 

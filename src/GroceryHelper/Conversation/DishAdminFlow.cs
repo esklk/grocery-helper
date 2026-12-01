@@ -30,8 +30,30 @@ public sealed class DishAdminFlow
         _dishLists = dishLists;
     }
 
-    public Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
-        => _dishLists.ShowAsync(chatId, argument, ct);
+    public async Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
+    {
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.AdminDishList,
+                out var session))
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
+        session.AdminList = new AdminListState
+        {
+            Kind = AdminListKind.Dishes,
+            Search = argument
+        };
+        SessionStorage.Save(_store, chatId, session);
+        await _dishLists.ShowAsync(chatId, argument, ct);
+    }
 
     public async Task<bool> TryHandleTextAsync(
         long chatId,
@@ -119,8 +141,30 @@ public sealed class DishAdminFlow
             return;
         }
 
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.EditingDish,
+                out var session))
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        SessionStorage.Save(_store, chatId, new Session { Phase = Phase.EditingDish, EditDishId = id });
+        session.ActiveInteraction = InteractionKind.EditingDish;
+        session.Phase = Phase.EditingDish;
+        session.EditDishId = id;
+        session.DishEdit = new DishEditState { DishId = id };
+        session.AdminList = null;
+        session.DishRename = null;
+        session.ProductRename = null;
+        session.Planning = null;
+        SessionStorage.Save(_store, chatId, session);
         var current = dish.Ingredients.Count == 0
             ? ""
             : $"\n<pre>{Esc(IngredientTextParser.Format(dish.Ingredients))}</pre>";
@@ -144,14 +188,36 @@ public sealed class DishAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        var session = new Session
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.RenamingDish,
+                out var session))
         {
-            Phase = Phase.RenamingDish,
-            RenameDishId = id,
-            RenameToken = Guid.NewGuid().ToString("N")[..12],
-            RenameAliases = _store.GetDishAliases(id).ToList()
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        session.ActiveInteraction = InteractionKind.RenamingDish;
+        session.Phase = Phase.RenamingDish;
+        session.RenameDishId = id;
+        session.RenameToken = Guid.NewGuid().ToString("N")[..12];
+        session.RenameAliases = _store.GetDishAliases(id).ToList();
+        session.DishRename = new DishRenameState
+        {
+            DishId = id,
+            Token = session.RenameToken,
+            Aliases = session.RenameAliases
         };
+        session.AdminList = null;
+        session.DishEdit = null;
+        session.ProductRename = null;
+        session.Planning = null;
         SessionStorage.Save(_store, chatId, session);
         session.RenamePromptMessageId = await ShowRenameOptionsAsync(chatId, dish, session, null, ct);
         SessionStorage.Save(_store, chatId, session);

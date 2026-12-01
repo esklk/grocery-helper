@@ -28,8 +28,30 @@ public sealed class ProductAdminFlow
         _productLists = productLists;
     }
 
-    public Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
-        => _productLists.ShowAsync(chatId, argument, ct);
+    public async Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
+    {
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.AdminProductList,
+                out var session))
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
+        session.AdminList = new AdminListState
+        {
+            Kind = AdminListKind.Products,
+            Search = argument
+        };
+        SessionStorage.Save(_store, chatId, session);
+        await _productLists.ShowAsync(chatId, argument, ct);
+    }
 
     public async Task<bool> TryHandleTextAsync(
         long chatId,
@@ -118,8 +140,30 @@ public sealed class ProductAdminFlow
             return;
         }
 
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.ChoosingProductCategory,
+                out var session))
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        var session = new Session { Phase = Phase.ChoosingProductCategory, ProductForCategory = product.Name };
+        session.ActiveInteraction = InteractionKind.ChoosingProductCategory;
+        session.Phase = Phase.ChoosingProductCategory;
+        session.ProductForCategory = product.Name;
+        session.Planning = new PlanningState { ProductForCategory = product.Name };
+        session.ActiveInteraction = InteractionKind.ChoosingProductCategory;
+        session.AdminList = null;
+        session.DishEdit = null;
+        session.DishRename = null;
+        session.ProductRename = null;
         SessionStorage.Save(_store, chatId, session);
         var buttons = _store.GetCategoryOrder()
             .Select((name, index) => new Button(name, $"c:{index}"));
@@ -140,8 +184,29 @@ public sealed class ProductAdminFlow
             return;
         }
 
+        if (!SessionStorage.TryStartModal(
+                _store,
+                chatId,
+                InteractionKind.RenamingProduct,
+                out var session))
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Сначала завершите текущее действие или отмените его командой /cancel.",
+                null,
+                ct);
+            return;
+        }
+
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        var session = new Session { Phase = Phase.RenamingProduct, RenameProductId = id };
+        session.ActiveInteraction = InteractionKind.RenamingProduct;
+        session.Phase = Phase.RenamingProduct;
+        session.RenameProductId = id;
+        session.ProductRename = new ProductRenameState { ProductId = id };
+        session.AdminList = null;
+        session.DishEdit = null;
+        session.DishRename = null;
+        session.Planning = null;
         session.RenameProductPromptMessageId = await _messenger.SendAsync(
             chatId,
             $"Введите новое название для <b>{Esc(product.Name)}</b> или отмените действие (/cancel).",

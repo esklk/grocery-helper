@@ -58,13 +58,12 @@ builder.Services.AddSingleton<AdminListPresenter<ProductInfo>>(services =>
         services.GetRequiredService<IGroceryStore>(),
         services.GetRequiredService<IMessenger>()));
 builder.Services.AddSingleton<CategoryOrderFlow>();
-builder.Services.AddSingleton<DishEditCategorizationService>();
 builder.Services.AddSingleton<DishAdminFlow>(services =>
     new DishAdminFlow(
         services.GetRequiredService<IGroceryStore>(),
         services.GetRequiredService<IMessenger>(),
         services.GetRequiredService<AdminListPresenter<DishSummary>>(),
-        services.GetRequiredService<DishEditCategorizationService>()));
+        services.GetRequiredService<ConversationEngine>()));
 builder.Services.AddSingleton<CommandHandler>();
 builder.Services.AddSingleton<CommandRouter>();
 builder.Services.AddSingleton<BotController>();

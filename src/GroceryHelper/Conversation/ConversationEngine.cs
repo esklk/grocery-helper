@@ -364,7 +364,6 @@ public sealed class ConversationEngine
             .Select(group => group.First())
             .ToList();
 
-    // Duplicated by DishEditCategorizationService for dish edits; decommission this method when planning moves to that service.
     private async Task AfterCategoriesAsync(
         long chatId,
         Session session,
@@ -414,6 +413,18 @@ public sealed class ConversationEngine
         {
             await AdvanceAsync(chatId, session, ct);
         }
+    }
+
+    internal async Task ContinueAfterDishEditAsync(
+        long chatId,
+        Session session,
+        IReadOnlyList<Ingredient> ingredients,
+        CancellationToken ct)
+    {
+        session.Phase = Phase.Idle;
+        session.EditDishId = null;
+        session.PendingProducts = UnknownProducts(ingredients);
+        await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
     }
 
     private async Task AskNextCategoryAsync(long chatId, Session session, CancellationToken ct)

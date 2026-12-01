@@ -13,7 +13,6 @@ public sealed class Session
     public long? EditDishId { get; set; }
     public string? ProductForCategory { get; set; }
     public int? CategoryPromptMessageId { get; set; }
-    public bool IsDishEditCategorization { get; set; }
     public int? PlanStatusMessageId { get; set; }
     public string? PlanStatusText { get; set; }
     public int SkippedCount { get; set; }

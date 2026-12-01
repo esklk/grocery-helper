@@ -101,15 +101,6 @@ public sealed class CommandRouter
             return true;
         }
 
-        if (await _dishAdmin.TryHandleCategoryCallbackAsync(
-                chatId,
-                callback.Prefix,
-                callback.Argument,
-                ct))
-        {
-            return true;
-        }
-
         switch (callback.Prefix)
         {
             case "dp":

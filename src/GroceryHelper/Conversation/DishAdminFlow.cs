@@ -18,18 +18,18 @@ public sealed class DishAdminFlow
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
     private readonly AdminListPresenter<DishSummary> _dishLists;
-    private readonly DishEditCategorizationService _dishEditCategorization;
+    private readonly ConversationEngine _conversationEngine;
 
     public DishAdminFlow(
         IGroceryStore store,
         IMessenger messenger,
         AdminListPresenter<DishSummary> dishLists,
-        DishEditCategorizationService dishEditCategorization)
+        ConversationEngine conversationEngine)
     {
         _store = store;
         _messenger = messenger;
         _dishLists = dishLists;
-        _dishEditCategorization = dishEditCategorization;
+        _conversationEngine = conversationEngine;
     }
 
     public Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
@@ -58,13 +58,6 @@ public sealed class DishAdminFlow
 
         return true;
     }
-
-    public Task<bool> TryHandleCategoryCallbackAsync(
-        long chatId,
-        string prefix,
-        string argument,
-        CancellationToken ct)
-        => _dishEditCategorization.TryHandleCategoryCallbackAsync(chatId, prefix, argument, ct);
 
     public async Task<bool> TryHandleCallbackAsync(
         long chatId,
@@ -172,7 +165,7 @@ public sealed class DishAdminFlow
         }
 
         _store.SaveDish(dish.Id, dish.Name, ingredients);
-        await _dishEditCategorization.AfterDishEditedAsync(chatId, session, ingredients, ct);
+        await _conversationEngine.ContinueAfterDishEditAsync(chatId, session, ingredients, ct);
         if (messageId is { } textMessageId)
         {
             await _messenger.DeleteMessageAsync(chatId, textMessageId, ct);

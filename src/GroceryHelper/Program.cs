@@ -37,34 +37,14 @@ else
 
 builder.Services.AddSingleton<ConversationEngine>();
 builder.Services.AddSingleton<BackupRunner>();
-builder.Services.AddSingleton<AdminListDefinition<DishSummary>>(services =>
-{
-    var store = services.GetRequiredService<IGroceryStore>();
-    return new AdminListDefinition<DishSummary>(
-        AdminListKind.Dishes,
-        "Выберите блюдо:",
-        "Блюд не найдено.",
-        "dp",
-        store.ListDishes,
-        dish => dish.Id,
-        dish => dish.Name,
-        "d");
-});
-builder.Services.AddSingleton<AdminListDefinition<ProductInfo>>(services =>
-{
-    var store = services.GetRequiredService<IGroceryStore>();
-    return new AdminListDefinition<ProductInfo>(
-        AdminListKind.Products,
-        "Выберите продукт:",
-        "Продуктов не найдено.",
-        "pp",
-        store.ListProducts,
-        product => product.Id,
-        product => $"{product.Name} — {product.Category}",
-        "p");
-});
-builder.Services.AddSingleton<AdminListPresenter<DishSummary>>();
-builder.Services.AddSingleton<AdminListPresenter<ProductInfo>>();
+builder.Services.AddSingleton<AdminListPresenter<DishSummary>>(services =>
+    AdminListPresenters.CreateDishes(
+        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IMessenger>()));
+builder.Services.AddSingleton<AdminListPresenter<ProductInfo>>(services =>
+    AdminListPresenters.CreateProducts(
+        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IMessenger>()));
 builder.Services.AddSingleton<CommandHandler>();
 builder.Services.AddSingleton<BotController>();
 builder.Services.AddHostedService<BotService>();

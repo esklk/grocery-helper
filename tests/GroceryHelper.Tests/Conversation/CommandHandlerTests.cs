@@ -23,30 +23,8 @@ public class CommandHandlerTests : IDisposable
 
     private CommandHandler CreateCommandHandler()
     {
-        var dishes = new AdminListPresenter<DishSummary>(
-            _store,
-            _messenger,
-            new AdminListDefinition<DishSummary>(
-                AdminListKind.Dishes,
-                "Выберите блюдо:",
-                "Блюд не найдено.",
-                "dp",
-                _store.ListDishes,
-                dish => dish.Id,
-                dish => dish.Name,
-                "d"));
-        var products = new AdminListPresenter<ProductInfo>(
-            _store,
-            _messenger,
-            new AdminListDefinition<ProductInfo>(
-                AdminListKind.Products,
-                "Выберите продукт:",
-                "Продуктов не найдено.",
-                "pp",
-                _store.ListProducts,
-                product => product.Id,
-                product => $"{product.Name} — {product.Category}",
-                "p"));
+        var dishes = AdminListPresenters.CreateDishes(_store, _messenger);
+        var products = AdminListPresenters.CreateProducts(_store, _messenger);
         return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
     }
 

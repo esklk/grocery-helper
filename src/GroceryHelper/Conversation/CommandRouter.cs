@@ -53,7 +53,7 @@ public sealed class CommandRouter
                 await _categoryOrder.HandleCommandAsync(chatId, ct);
                 break;
             case "/dishes":
-                await _handler.HandleDishesAsync(chatId, argument, ct);
+                await _dishAdmin.HandleCommandAsync(chatId, argument, ct);
                 break;
             case "/products":
                 await _handler.HandleProductsAsync(chatId, argument, ct);
@@ -75,47 +75,53 @@ public sealed class CommandRouter
         CancellationToken ct = default,
         int? messageId = null)
     {
-        var colon = data.IndexOf(':');
-        if (colon < 0)
+        if (!CallbackData.TryParse(data, out var callback))
         {
             return false;
         }
 
-        var prefix = data[..colon];
-        var argument = data[(colon + 1)..];
-
-        if (await _categoryOrder.TryHandleCallbackAsync(chatId, data, ct, messageId))
+        if (await _categoryOrder.TryHandleCallbackAsync(
+                chatId,
+                callback.Prefix,
+                callback.Argument,
+                ct,
+                messageId))
         {
             return true;
         }
 
-        if (await _dishAdmin.TryHandleCallbackAsync(chatId, data, ct, messageId))
+        if (await _dishAdmin.TryHandleCallbackAsync(
+                chatId,
+                callback.Prefix,
+                callback.Argument,
+                ct,
+                messageId))
         {
             return true;
         }
 
-        switch (prefix)
+        switch (callback.Prefix)
         {
             case "dp":
-                await _handler.ChangeDishListPageAsync(chatId, argument, messageId, ct);
+                await _handler.ChangeDishListPageAsync(chatId, callback.Argument, messageId, ct);
                 return true;
             case "pp":
-                await _handler.ChangeProductListPageAsync(chatId, argument, messageId, ct);
+                await _handler.ChangeProductListPageAsync(chatId, callback.Argument, messageId, ct);
                 return true;
             case "p":
-                await _handler.ShowProductAsync(chatId, argument, ct, messageId);
+                await _handler.ShowProductAsync(chatId, callback.Argument, ct, messageId);
                 return true;
             case "pc":
-                await _handler.BeginProductCategoryAsync(chatId, argument, messageId, ct);
+                await _handler.BeginProductCategoryAsync(chatId, callback.Argument, messageId, ct);
                 return true;
             case "pn":
-                await _handler.BeginProductRenameAsync(chatId, argument, messageId, ct);
+                await _handler.BeginProductRenameAsync(chatId, callback.Argument, messageId, ct);
                 return true;
             case "pd":
-                await _handler.AskProductDeleteAsync(chatId, argument, messageId, ct);
+                await _handler.AskProductDeleteAsync(chatId, callback.Argument, messageId, ct);
                 return true;
             case "px":
-                await _handler.DeleteProductAsync(chatId, argument, messageId, ct);
+                await _handler.DeleteProductAsync(chatId, callback.Argument, messageId, ct);
                 return true;
             default:
                 return false;

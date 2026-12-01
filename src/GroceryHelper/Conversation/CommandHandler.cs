@@ -62,9 +62,6 @@ public sealed class CommandHandler
     public Task HandleBackupAsync(long chatId, CancellationToken ct = default)
         => _backup.SendBackupAsync(chatId, ct);
 
-    public Task HandleDishesAsync(long chatId, string argument, CancellationToken ct = default)
-        => _dishLists.ShowAsync(chatId, argument, ct);
-
     public Task HandleProductsAsync(long chatId, string argument, CancellationToken ct = default)
         => _productLists.ShowAsync(chatId, argument, ct);
 

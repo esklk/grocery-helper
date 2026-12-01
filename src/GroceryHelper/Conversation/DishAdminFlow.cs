@@ -7,15 +7,30 @@ namespace GroceryHelper.Conversation;
 public sealed class DishAdminFlow
 {
     private const int RenameAliasPageSize = 15;
+    private const string ShowDishPrefix = "d";
+    private const string BeginEditPrefix = "de";
+    private const string BeginRenamePrefix = "rn";
+    private const string RenameFromAliasPrefix = "ra";
+    private const string ChangeRenameAliasPagePrefix = "rp";
+    private const string AskDeletePrefix = "dd";
+    private const string DeletePrefix = "dx";
 
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
+    private readonly AdminListPresenter<DishSummary> _dishLists;
 
-    public DishAdminFlow(IGroceryStore store, IMessenger messenger)
+    public DishAdminFlow(
+        IGroceryStore store,
+        IMessenger messenger,
+        AdminListPresenter<DishSummary> dishLists)
     {
         _store = store;
         _messenger = messenger;
+        _dishLists = dishLists;
     }
+
+    public Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
+        => _dishLists.ShowAsync(chatId, argument, ct);
 
     public async Task<bool> TryHandleTextAsync(long chatId, string text, CancellationToken ct = default)
     {
@@ -31,39 +46,32 @@ public sealed class DishAdminFlow
 
     public async Task<bool> TryHandleCallbackAsync(
         long chatId,
-        string data,
+        string prefix,
+        string argument,
         CancellationToken ct = default,
         int? messageId = null)
     {
-        var colon = data.IndexOf(':');
-        if (colon < 0)
-        {
-            return false;
-        }
-
-        var prefix = data[..colon];
-        var argument = data[(colon + 1)..];
         switch (prefix)
         {
-            case "d":
+            case ShowDishPrefix:
                 await ShowDishAsync(chatId, argument, ct, messageId);
                 break;
-            case "de":
+            case BeginEditPrefix:
                 await BeginEditAsync(chatId, argument, messageId, ct);
                 break;
-            case "rn":
+            case BeginRenamePrefix:
                 await BeginRenameAsync(chatId, argument, messageId, ct);
                 break;
-            case "ra":
+            case RenameFromAliasPrefix:
                 await RenameFromAliasAsync(chatId, argument, messageId, ct);
                 break;
-            case "rp":
+            case ChangeRenameAliasPagePrefix:
                 await ChangeRenameAliasPageAsync(chatId, argument, messageId, ct);
                 break;
-            case "dd":
+            case AskDeletePrefix:
                 await AskDeleteAsync(chatId, argument, messageId, ct);
                 break;
-            case "dx":
+            case DeletePrefix:
                 await DeleteAsync(chatId, argument, messageId, ct);
                 break;
             default:

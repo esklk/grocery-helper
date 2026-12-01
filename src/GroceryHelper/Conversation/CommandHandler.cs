@@ -19,14 +19,21 @@ public sealed class CommandHandler
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
     private readonly BackupRunner _backup;
-    private readonly AdminListPresenter _adminLists;
+    private readonly AdminListPresenter<DishSummary> _dishLists;
+    private readonly AdminListPresenter<ProductInfo> _productLists;
 
-    public CommandHandler(IGroceryStore store, IMessenger messenger, BackupRunner backup)
+    public CommandHandler(
+        IGroceryStore store,
+        IMessenger messenger,
+        BackupRunner backup,
+        AdminListPresenter<DishSummary> dishLists,
+        AdminListPresenter<ProductInfo> productLists)
     {
         _store = store;
         _messenger = messenger;
         _backup = backup;
-        _adminLists = new AdminListPresenter(store, messenger);
+        _dishLists = dishLists;
+        _productLists = productLists;
     }
 
     public async Task<bool> TryHandleAsync(long chatId, string text, CancellationToken ct = default)
@@ -66,10 +73,10 @@ public sealed class CommandHandler
                 await ShowCategoriesAsync(chatId, ct);
                 break;
             case "/dishes":
-                await ListDishesAsync(chatId, argument, ct);
+                await _dishLists.ShowAsync(chatId, argument, ct);
                 break;
             case "/products":
-                await ListProductsAsync(chatId, argument, ct);
+                await _productLists.ShowAsync(chatId, argument, ct);
                 break;
             case "/backup":
                 await _backup.SendBackupAsync(chatId, ct);
@@ -96,10 +103,10 @@ public sealed class CommandHandler
         switch (prefix)
         {
             case "dp":
-                await _adminLists.ChangePageAsync(chatId, argument, AdminListKind.Dishes, messageId, ct);
+                await _dishLists.ChangePageAsync(chatId, argument, messageId, ct);
                 return true;
             case "pp":
-                await _adminLists.ChangePageAsync(chatId, argument, AdminListKind.Products, messageId, ct);
+                await _productLists.ChangePageAsync(chatId, argument, messageId, ct);
                 return true;
             case "d":
                 await ShowDishAsync(chatId, argument, ct, messageId);
@@ -194,11 +201,6 @@ public sealed class CommandHandler
         (order[index - 1], order[index]) = (order[index], order[index - 1]);
         _store.SetCategoryOrder(order);
         await ShowCategoriesAsync(chatId, ct, messageId);
-    }
-
-    private async Task ListDishesAsync(long chatId, string search, CancellationToken ct)
-    {
-        await _adminLists.ShowDishesAsync(chatId, search, ct);
     }
 
     private async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
@@ -516,11 +518,6 @@ public sealed class CommandHandler
         {
             await Send(chatId, "Блюдо не найдено.", null, ct);
         }
-    }
-
-    private async Task ListProductsAsync(long chatId, string search, CancellationToken ct)
-    {
-        await _adminLists.ShowProductsAsync(chatId, search, ct);
     }
 
     private async Task ShowProductAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)

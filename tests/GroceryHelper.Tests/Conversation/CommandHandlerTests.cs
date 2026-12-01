@@ -15,11 +15,40 @@ public class CommandHandlerTests : IDisposable
     public CommandHandlerTests()
     {
         var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
-        var commands = new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger));
+        var commands = CreateCommandHandler();
         _bot = new BotController(engine, commands);
     }
 
     public void Dispose() => _store.Dispose();
+
+    private CommandHandler CreateCommandHandler()
+    {
+        var dishes = new AdminListPresenter<DishSummary>(
+            _store,
+            _messenger,
+            new AdminListDefinition<DishSummary>(
+                AdminListKind.Dishes,
+                "Выберите блюдо:",
+                "Блюд не найдено.",
+                "dp",
+                _store.ListDishes,
+                dish => dish.Id,
+                dish => dish.Name,
+                "d"));
+        var products = new AdminListPresenter<ProductInfo>(
+            _store,
+            _messenger,
+            new AdminListDefinition<ProductInfo>(
+                AdminListKind.Products,
+                "Выберите продукт:",
+                "Продуктов не найдено.",
+                "pp",
+                _store.ListProducts,
+                product => product.Id,
+                product => $"{product.Name} — {product.Category}",
+                "p"));
+        return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
+    }
 
     [Fact]
     public async Task Help_lists_commands()
@@ -249,10 +278,7 @@ public class CommandHandlerTests : IDisposable
         Assert.Contains("Вариант 15", _messenger.Last.ButtonTexts);
         var aliasButton = _messenger.Last.ButtonData.Single(data =>
             data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
-        var restartedCommands = new CommandHandler(
-            _store,
-            _messenger,
-            new BackupRunner(_store, _messenger));
+        var restartedCommands = CreateCommandHandler();
         var restarted = new BotController(new ConversationEngine(_store, _messenger, new FakeLlm()), restartedCommands);
 
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
@@ -387,10 +413,7 @@ public class CommandHandlerTests : IDisposable
         await _bot.OnTextAsync(Chat, "/dishes");
         var firstPage = _messenger.Last;
         var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
-        var restartedCommands = new CommandHandler(
-            _store,
-            _messenger,
-            new BackupRunner(_store, _messenger));
+        var restartedCommands = CreateCommandHandler();
         var restarted = new BotController(
             new ConversationEngine(_store, _messenger, new FakeLlm()),
             restartedCommands);

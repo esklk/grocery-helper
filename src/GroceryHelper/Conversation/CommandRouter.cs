@@ -3,10 +3,12 @@ namespace GroceryHelper.Conversation;
 public sealed class CommandRouter
 {
     private readonly CommandHandler _handler;
+    private readonly CategoryOrderFlow _categoryOrder;
 
-    public CommandRouter(CommandHandler handler)
+    public CommandRouter(CommandHandler handler, CategoryOrderFlow categoryOrder)
     {
         _handler = handler;
+        _categoryOrder = categoryOrder;
     }
 
     public async Task<bool> TryHandleTextAsync(
@@ -41,7 +43,7 @@ public sealed class CommandRouter
                 await _handler.PortionsAsync(chatId, argument, ct);
                 break;
             case "/categories":
-                await _handler.ShowCategoriesAsync(chatId, ct);
+                await _categoryOrder.HandleCommandAsync(chatId, ct);
                 break;
             case "/dishes":
                 await _handler.HandleDishesAsync(chatId, argument, ct);
@@ -75,6 +77,11 @@ public sealed class CommandRouter
         var prefix = data[..colon];
         var argument = data[(colon + 1)..];
 
+        if (await _categoryOrder.TryHandleCallbackAsync(chatId, data, ct, messageId))
+        {
+            return true;
+        }
+
         switch (prefix)
         {
             case "dp":
@@ -103,9 +110,6 @@ public sealed class CommandRouter
                 return true;
             case "dx":
                 await _handler.DeleteAsync(chatId, argument, messageId, ct);
-                return true;
-            case "cu":
-                await _handler.MoveCategoryUpAsync(chatId, argument, messageId, ct);
                 return true;
             case "p":
                 await _handler.ShowProductAsync(chatId, argument, ct, messageId);

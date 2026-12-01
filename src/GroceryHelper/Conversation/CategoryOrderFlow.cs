@@ -1,0 +1,62 @@
+using GroceryHelper.Data;
+
+namespace GroceryHelper.Conversation;
+
+public sealed class CategoryOrderFlow
+{
+    private readonly IGroceryStore _store;
+    private readonly IMessenger _messenger;
+
+    public CategoryOrderFlow(IGroceryStore store, IMessenger messenger)
+    {
+        _store = store;
+        _messenger = messenger;
+    }
+
+    public Task HandleCommandAsync(long chatId, CancellationToken ct = default)
+        => ShowCategoriesAsync(chatId, ct);
+
+    public async Task<bool> TryHandleCallbackAsync(
+        long chatId,
+        string data,
+        CancellationToken ct = default,
+        int? messageId = null)
+    {
+        if (!data.StartsWith("cu:", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var argument = data["cu:".Length..];
+        var order = _store.GetCategoryOrder().ToList();
+        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count)
+        {
+            return true;
+        }
+
+        (order[index - 1], order[index]) = (order[index], order[index - 1]);
+        _store.SetCategoryOrder(order);
+        await ShowCategoriesAsync(chatId, ct, messageId);
+        return true;
+    }
+
+    private async Task ShowCategoriesAsync(long chatId, CancellationToken ct, int? messageId = null)
+    {
+        var order = _store.GetCategoryOrder();
+        const string body = "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:";
+        var buttons = order
+            .Select((name, index) => (name, index))
+            .Select(item => new Button(
+                item.index == 0 ? $"✅ {item.name}" : $"⬆ {item.name}",
+                $"cu:{item.index}"));
+        var keyboard = Buttons.Rows(buttons);
+        if (messageId is { } id)
+        {
+            await _messenger.EditMessageAsync(chatId, id, body, keyboard, ct);
+        }
+        else
+        {
+            await _messenger.SendAsync(chatId, body, keyboard, ct);
+        }
+    }
+}

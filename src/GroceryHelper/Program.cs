@@ -63,6 +63,11 @@ builder.Services.AddSingleton<DishAdminFlow>(services =>
         services.GetRequiredService<IGroceryStore>(),
         services.GetRequiredService<IMessenger>(),
         services.GetRequiredService<AdminListPresenter<DishSummary>>()));
+builder.Services.AddSingleton<ProductAdminFlow>(services =>
+    new ProductAdminFlow(
+        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IMessenger>(),
+        services.GetRequiredService<AdminListPresenter<ProductInfo>>()));
 builder.Services.AddSingleton<CommandHandler>();
 builder.Services.AddSingleton<CommandRouter>();
 builder.Services.AddSingleton<BotController>();

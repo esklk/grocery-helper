@@ -14,6 +14,7 @@ public sealed class DishAdminFlow
     private const string ChangeRenameAliasPagePrefix = "rp";
     private const string AskDeletePrefix = "dd";
     private const string DeletePrefix = "dx";
+    private const string ListPagePrefix = "dp";
 
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
@@ -77,6 +78,9 @@ public sealed class DishAdminFlow
                 break;
             case DeletePrefix:
                 await DeleteAsync(chatId, argument, messageId, ct);
+                break;
+            case ListPagePrefix:
+                await _dishLists.ChangePageAsync(chatId, argument, messageId, ct);
                 break;
             default:
                 return false;

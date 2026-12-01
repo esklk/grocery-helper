@@ -18,31 +18,53 @@ public sealed class DishAdminFlow
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
     private readonly AdminListPresenter<DishSummary> _dishLists;
+    private readonly DishEditCategorizationService _dishEditCategorization;
 
     public DishAdminFlow(
         IGroceryStore store,
         IMessenger messenger,
-        AdminListPresenter<DishSummary> dishLists)
+        AdminListPresenter<DishSummary> dishLists,
+        DishEditCategorizationService dishEditCategorization)
     {
         _store = store;
         _messenger = messenger;
         _dishLists = dishLists;
+        _dishEditCategorization = dishEditCategorization;
     }
 
     public Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
         => _dishLists.ShowAsync(chatId, argument, ct);
 
-    public async Task<bool> TryHandleTextAsync(long chatId, string text, CancellationToken ct = default)
+    public async Task<bool> TryHandleTextAsync(
+        long chatId,
+        string text,
+        CancellationToken ct = default,
+        int? messageId = null)
     {
         var session = SessionStorage.Load(_store, chatId);
-        if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName))
+        if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.EditingDish))
         {
             return false;
         }
 
-        await RenameDishFromTextAsync(chatId, session, text, ct);
+        if (session.Phase == Phase.EditingDish)
+        {
+            await HandleEditAsync(chatId, session, text, messageId, ct);
+        }
+        else
+        {
+            await RenameDishFromTextAsync(chatId, session, text, ct);
+        }
+
         return true;
     }
+
+    public Task<bool> TryHandleCategoryCallbackAsync(
+        long chatId,
+        string prefix,
+        string argument,
+        CancellationToken ct)
+        => _dishEditCategorization.TryHandleCategoryCallbackAsync(chatId, prefix, argument, ct);
 
     public async Task<bool> TryHandleCallbackAsync(
         long chatId,
@@ -121,6 +143,40 @@ public sealed class DishAdminFlow
             $"Отправьте новый список продуктов для <b>{Esc(dish.Name)}</b> целиком (по одному в строке, количество на 1 порцию). Отмена: /cancel.{current}",
             null,
             ct);
+    }
+
+    private async Task HandleEditAsync(
+        long chatId,
+        Session session,
+        string text,
+        int? messageId,
+        CancellationToken ct)
+    {
+        var ingredients = IngredientTextParser.Parse(text);
+        if (ingredients.Count == 0)
+        {
+            await _messenger.SendAsync(
+                chatId,
+                "Не увидел ни одного продукта. Отправьте новый список целиком или /cancel.",
+                null,
+                ct);
+            return;
+        }
+
+        var dish = session.EditDishId is { } id ? _store.GetDish(id) : null;
+        if (dish is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        _store.SaveDish(dish.Id, dish.Name, ingredients);
+        await _dishEditCategorization.AfterDishEditedAsync(chatId, session, ingredients, ct);
+        if (messageId is { } textMessageId)
+        {
+            await _messenger.DeleteMessageAsync(chatId, textMessageId, ct);
+        }
     }
 
     private async Task BeginRenameAsync(

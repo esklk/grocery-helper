@@ -34,9 +34,6 @@ public sealed class ConversationEngine
             case Phase.AwaitingIngredients:
                 await HandleIngredientsAsync(chatId, session, text, messageId, ct);
                 break;
-            case Phase.EditingDish:
-                await HandleEditAsync(chatId, session, text, messageId, ct);
-                break;
             default:
                 await Send(chatId, "Выберите вариант кнопкой выше или отправьте /cancel.", null, ct);
                 break;
@@ -367,6 +364,7 @@ public sealed class ConversationEngine
             .Select(group => group.First())
             .ToList();
 
+    // Duplicated by DishEditCategorizationService for dish edits; decommission this method when planning moves to that service.
     private async Task AfterCategoriesAsync(
         long chatId,
         Session session,
@@ -478,36 +476,6 @@ public sealed class ConversationEngine
         session.PendingProducts.RemoveAt(0);
         session.Phase = Phase.Idle;
         await AfterCategoriesAsync(chatId, session, ct);
-    }
-
-    private async Task HandleEditAsync(
-        long chatId,
-        Session session,
-        string text,
-        int? messageId,
-        CancellationToken ct)
-    {
-        var ingredients = IngredientTextParser.Parse(text);
-        if (ingredients.Count == 0)
-        {
-            await Send(chatId, "Не увидел ни одного продукта. Отправьте новый список целиком или /cancel.", null, ct);
-            return;
-        }
-
-        var dish = session.EditDishId is { } id ? _store.GetDish(id) : null;
-        if (dish is null)
-        {
-            SessionStorage.Clear(_store, chatId);
-            await Send(chatId, "Блюдо не найдено.", null, ct);
-            return;
-        }
-
-        _store.SaveDish(dish.Id, dish.Name, ingredients);
-        session.Phase = Phase.Idle;
-        session.EditDishId = null;
-        session.PendingProducts = UnknownProducts(ingredients);
-        await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
 
     private async Task FinishAsync(long chatId, Session session, CancellationToken ct)

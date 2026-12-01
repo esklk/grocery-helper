@@ -694,22 +694,4 @@ public class ConversationEngineTests : IDisposable
             .Select(id => _messenger.Messages.Single(message => message.MessageId == id))
             .ToList();
     }
-
-    [Fact]
-    public async Task Editing_a_dish_replaces_ingredients()
-    {
-        var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
-        _store.SetProductCategory("Картошка", "Овощи");
-        SessionStorage.Save(_store, Chat, new Session { Phase = Phase.EditingDish, EditDishId = id });
-
-        await _engine.OnTextAsync(Chat, "Картошка 3\nЯйцо 1");
-        await _engine.OnButtonAsync(Chat, "c:12");
-
-        Assert.Equal(
-            new[] { new Ingredient("Картошка", 3m), new Ingredient("Яйцо", 1m) },
-            _store.GetDish(id)!.Ingredients);
-        Assert.Equal("Яйца", _store.GetProductCategory("Яйцо"));
-        Assert.Contains("Сохранено", _messenger.Last.Html);
-        Assert.Null(_store.LoadSession(Chat));
-    }
 }

@@ -16,11 +16,12 @@ public sealed class CommandRouter
     public async Task<bool> TryHandleTextAsync(
         long chatId,
         string text,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        int? messageId = null)
     {
         if (!text.StartsWith('/'))
         {
-            if (await _dishAdmin.TryHandleTextAsync(chatId, text, ct))
+            if (await _dishAdmin.TryHandleTextAsync(chatId, text, ct, messageId))
             {
                 return true;
             }
@@ -96,6 +97,15 @@ public sealed class CommandRouter
                 callback.Argument,
                 ct,
                 messageId))
+        {
+            return true;
+        }
+
+        if (await _dishAdmin.TryHandleCategoryCallbackAsync(
+                chatId,
+                callback.Prefix,
+                callback.Argument,
+                ct))
         {
             return true;
         }

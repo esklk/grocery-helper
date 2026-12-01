@@ -17,7 +17,7 @@ public class CommandHandlerTests : IDisposable
     {
         var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
         var commands = CreateCommandHandler();
-        _bot = new BotController(engine, new CommandRouter(commands));
+        _bot = new BotController(engine, CreateCommandRouter(commands));
     }
 
     public void Dispose() => _store.Dispose();
@@ -29,6 +29,9 @@ public class CommandHandlerTests : IDisposable
         return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
     }
 
+    private CommandRouter CreateCommandRouter(CommandHandler handler)
+        => new(handler, new CategoryOrderFlow(_store, _messenger));
+
     [Fact]
     public void Bot_controller_can_be_resolved_from_dependency_injection()
     {
@@ -37,6 +40,7 @@ public class CommandHandlerTests : IDisposable
         using var services = new ServiceCollection()
             .AddSingleton(engine)
             .AddSingleton(commands)
+            .AddSingleton(new CategoryOrderFlow(_store, _messenger))
             .AddSingleton<CommandRouter>()
             .AddSingleton<BotController>()
             .BuildServiceProvider();
@@ -275,7 +279,7 @@ public class CommandHandlerTests : IDisposable
         var restartedCommands = CreateCommandHandler();
         var restarted = new BotController(
             new ConversationEngine(_store, _messenger, new FakeLlm()),
-            new CommandRouter(restartedCommands));
+            CreateCommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
 
@@ -412,7 +416,7 @@ public class CommandHandlerTests : IDisposable
         var restartedCommands = CreateCommandHandler();
         var restarted = new BotController(
             new ConversationEngine(_store, _messenger, new FakeLlm()),
-            new CommandRouter(restartedCommands));
+            CreateCommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
 

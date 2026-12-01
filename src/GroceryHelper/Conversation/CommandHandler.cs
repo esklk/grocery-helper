@@ -101,43 +101,6 @@ public sealed class CommandHandler
         await Send(chatId, $"Порций на приём: {portions}.", null, ct);
     }
 
-    public async Task ShowCategoriesAsync(long chatId, CancellationToken ct, int? messageId = null)
-    {
-        var order = _store.GetCategoryOrder();
-        const string body = "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:";
-        var buttons = order
-            .Select((name, index) => (name, index))
-            .Select(item => new Button(
-                item.index == 0 ? $"✅ {item.name}" : $"⬆ {item.name}",
-                $"cu:{item.index}"));
-        var keyboard = Buttons.Rows(buttons);
-        if (messageId is { } id)
-        {
-            await _messenger.EditMessageAsync(chatId, id, body, keyboard, ct);
-        }
-        else
-        {
-            await Send(chatId, body, keyboard, ct);
-        }
-    }
-
-    internal async Task MoveCategoryUpAsync(
-        long chatId,
-        string argument,
-        int? messageId,
-        CancellationToken ct)
-    {
-        var order = _store.GetCategoryOrder().ToList();
-        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count)
-        {
-            return;
-        }
-
-        (order[index - 1], order[index]) = (order[index], order[index - 1]);
-        _store.SetCategoryOrder(order);
-        await ShowCategoriesAsync(chatId, ct, messageId);
-    }
-
     internal async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
     {
         var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;

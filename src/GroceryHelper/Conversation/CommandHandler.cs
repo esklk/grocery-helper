@@ -36,141 +36,54 @@ public sealed class CommandHandler
         _productLists = productLists;
     }
 
-    public async Task<bool> TryHandleAsync(long chatId, string text, CancellationToken ct = default)
+    public async Task<bool> TryHandleTextAsync(long chatId, string text, CancellationToken ct = default)
     {
-        if (!text.StartsWith('/'))
+        var session = SessionStorage.Load(_store, chatId);
+        if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct))
         {
-            var session = SessionStorage.Load(_store, chatId);
-            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct))
-            {
-                return false;
-            }
-
-            if (session.Phase == Phase.RenamingProduct)
-            {
-                await RenameProductFromTextAsync(chatId, session, text, ct);
-            }
-            else
-            {
-                await RenameDishFromTextAsync(chatId, session, text, ct);
-            }
-
-            return true;
+            return false;
         }
 
-        var space = text.IndexOf(' ');
-        var command = (space < 0 ? text : text[..space]).ToLowerInvariant();
-        var argument = space < 0 ? "" : text[(space + 1)..].Trim();
-        var at = command.IndexOf('@');
-        if (at >= 0)
+        if (session.Phase == Phase.RenamingProduct)
         {
-            command = command[..at];
+            await RenameProductFromTextAsync(chatId, session, text, ct);
         }
-
-        switch (command)
+        else
         {
-            case "/start":
-            case "/help":
-                await Send(chatId, HelpText, null, ct);
-                break;
-            case "/cancel":
-                SessionStorage.Clear(_store, chatId);
-                await Send(chatId, "Отменено.", null, ct);
-                break;
-            case "/portions":
-                await PortionsAsync(chatId, argument, ct);
-                break;
-            case "/categories":
-                await ShowCategoriesAsync(chatId, ct);
-                break;
-            case "/dishes":
-                await _dishLists.ShowAsync(chatId, argument, ct);
-                break;
-            case "/products":
-                await _productLists.ShowAsync(chatId, argument, ct);
-                break;
-            case "/backup":
-                await _backup.SendBackupAsync(chatId, ct);
-                break;
-            default:
-                await Send(chatId, "Неизвестная команда. Список команд: /help", null, ct);
-                break;
+            await RenameDishFromTextAsync(chatId, session, text, ct);
         }
 
         return true;
     }
 
-    public async Task<bool> TryHandleButtonAsync(
-        long chatId,
-        string data,
-        CancellationToken ct = default,
-        int? messageId = null)
+    public Task HandleHelpAsync(long chatId, CancellationToken ct = default)
+        => Send(chatId, HelpText, null, ct);
+
+    public async Task HandleCancelAsync(long chatId, CancellationToken ct = default)
     {
-        var colon = data.IndexOf(':');
-        if (colon < 0)
-        {
-            return false;
-        }
-
-        var prefix = data[..colon];
-        var argument = data[(colon + 1)..];
-
-        switch (prefix)
-        {
-            case "dp":
-                await _dishLists.ChangePageAsync(chatId, argument, messageId, ct);
-                return true;
-            case "pp":
-                await _productLists.ChangePageAsync(chatId, argument, messageId, ct);
-                return true;
-            case "d":
-                await ShowDishAsync(chatId, argument, ct, messageId);
-                return true;
-            case "de":
-                await BeginEditAsync(chatId, argument, messageId, ct);
-                return true;
-            case "rn":
-                await BeginRenameAsync(chatId, argument, messageId, ct);
-                return true;
-            case "ra":
-                await RenameFromAliasAsync(chatId, argument, messageId, ct);
-                return true;
-            case "rp":
-                await ChangeRenameAliasPageAsync(chatId, argument, messageId, ct);
-                return true;
-            case "rnew":
-                await BeginCustomRenameAsync(chatId, argument, messageId, ct);
-                return true;
-            case "dd":
-                await AskDeleteAsync(chatId, argument, messageId, ct);
-                return true;
-            case "dx":
-                await DeleteAsync(chatId, argument, messageId, ct);
-                return true;
-            case "cu":
-                await MoveCategoryUpAsync(chatId, argument, messageId, ct);
-                return true;
-            case "p":
-                await ShowProductAsync(chatId, argument, ct, messageId);
-                return true;
-            case "pc":
-                await BeginProductCategoryAsync(chatId, argument, messageId, ct);
-                return true;
-            case "pn":
-                await BeginProductRenameAsync(chatId, argument, messageId, ct);
-                return true;
-            case "pd":
-                await AskProductDeleteAsync(chatId, argument, messageId, ct);
-                return true;
-            case "px":
-                await DeleteProductAsync(chatId, argument, messageId, ct);
-                return true;
-            default:
-                return false;
-        }
+        SessionStorage.Clear(_store, chatId);
+        await Send(chatId, "Отменено.", null, ct);
     }
 
-    private async Task PortionsAsync(long chatId, string argument, CancellationToken ct)
+    public Task HandleUnknownCommandAsync(long chatId, CancellationToken ct = default)
+        => Send(chatId, "Неизвестная команда. Список команд: /help", null, ct);
+
+    public Task HandleBackupAsync(long chatId, CancellationToken ct = default)
+        => _backup.SendBackupAsync(chatId, ct);
+
+    public Task HandleDishesAsync(long chatId, string argument, CancellationToken ct = default)
+        => _dishLists.ShowAsync(chatId, argument, ct);
+
+    public Task HandleProductsAsync(long chatId, string argument, CancellationToken ct = default)
+        => _productLists.ShowAsync(chatId, argument, ct);
+
+    internal Task ChangeDishListPageAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+        => _dishLists.ChangePageAsync(chatId, argument, messageId, ct);
+
+    internal Task ChangeProductListPageAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+        => _productLists.ChangePageAsync(chatId, argument, messageId, ct);
+
+    public async Task PortionsAsync(long chatId, string argument, CancellationToken ct)
     {
         if (argument.Length == 0)
         {
@@ -188,7 +101,7 @@ public sealed class CommandHandler
         await Send(chatId, $"Порций на приём: {portions}.", null, ct);
     }
 
-    private async Task ShowCategoriesAsync(long chatId, CancellationToken ct, int? messageId = null)
+    public async Task ShowCategoriesAsync(long chatId, CancellationToken ct, int? messageId = null)
     {
         var order = _store.GetCategoryOrder();
         const string body = "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:";
@@ -208,7 +121,7 @@ public sealed class CommandHandler
         }
     }
 
-    private async Task MoveCategoryUpAsync(
+    internal async Task MoveCategoryUpAsync(
         long chatId,
         string argument,
         int? messageId,
@@ -225,7 +138,7 @@ public sealed class CommandHandler
         await ShowCategoriesAsync(chatId, ct, messageId);
     }
 
-    private async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
+    internal async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
     {
         var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
         if (dish is null)
@@ -246,7 +159,7 @@ public sealed class CommandHandler
         await Send(chatId, DishInformation(dish, false), keyboard, ct);
     }
 
-    private async Task BeginEditAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task BeginEditAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
         if (dish is null)
@@ -267,7 +180,7 @@ public sealed class CommandHandler
             ct);
     }
 
-    private async Task BeginRenameAsync(
+    internal async Task BeginRenameAsync(
         long chatId,
         string argument,
         int? messageId,
@@ -332,7 +245,7 @@ public sealed class CommandHandler
         return await Send(chatId, prompt, keyboard, ct);
     }
 
-    private async Task RenameFromAliasAsync(
+    internal async Task RenameFromAliasAsync(
         long chatId,
         string argument,
         int? messageId,
@@ -371,7 +284,7 @@ public sealed class CommandHandler
         await CompleteRenameAsync(chatId, dishId, messageId ?? session.RenamePromptMessageId, ct);
     }
 
-    private async Task ChangeRenameAliasPageAsync(
+    internal async Task ChangeRenameAliasPageAsync(
         long chatId,
         string argument,
         int? messageId,
@@ -406,44 +319,6 @@ public sealed class CommandHandler
         session.RenameAliasPage = page;
         SessionStorage.Save(_store, chatId, session);
         await ShowRenameOptionsAsync(chatId, dish, session, messageId, ct);
-    }
-
-    private async Task BeginCustomRenameAsync(
-        long chatId,
-        string argument,
-        int? messageId,
-        CancellationToken ct)
-    {
-        var parts = argument.Split(':');
-        var session = SessionStorage.Load(_store, chatId);
-        if (parts.Length != 2 ||
-            !long.TryParse(parts[0], out var dishId) ||
-            !IsCurrentRenamePrompt(session, dishId, parts[1], messageId))
-        {
-            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
-            return;
-        }
-
-        var dish = _store.GetDish(dishId);
-        if (dish is null)
-        {
-            SessionStorage.Clear(_store, chatId);
-            await Send(chatId, "Блюдо не найдено.", null, ct);
-            return;
-        }
-
-        var prompt = $"Введите новое название или отмените действие (/cancel).";
-        if (session.RenamePromptMessageId is { } promptId)
-        {
-            await _messenger.EditMessageAsync(chatId, promptId, prompt, null, ct);
-        }
-        else
-        {
-            session.RenamePromptMessageId = await Send(chatId, prompt, null, ct);
-        }
-
-        session.Phase = Phase.RenamingDish;
-        SessionStorage.Save(_store, chatId, session);
     }
 
     private async Task RenameDishFromTextAsync(
@@ -520,7 +395,7 @@ public sealed class CommandHandler
     private Task DeleteMessageIfKnownAsync(long chatId, int? messageId, CancellationToken ct)
         => messageId is { } id ? _messenger.DeleteMessageAsync(chatId, id, ct) : Task.CompletedTask;
 
-    private async Task AskDeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task AskDeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
         if (dish is null)
@@ -537,7 +412,7 @@ public sealed class CommandHandler
             ct);
     }
 
-    private async Task DeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task DeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         if (long.TryParse(argument, out var id) && _store.GetDish(id) is { } dish)
         {
@@ -551,7 +426,7 @@ public sealed class CommandHandler
         }
     }
 
-    private async Task ShowProductAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
+    internal async Task ShowProductAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
     {
         var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
         if (product is null)
@@ -570,7 +445,7 @@ public sealed class CommandHandler
         await Send(chatId, ProductInformation(product), keyboard, ct);
     }
 
-    private async Task BeginProductCategoryAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task BeginProductCategoryAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
         if (product is null)
@@ -592,7 +467,7 @@ public sealed class CommandHandler
         SessionStorage.Save(_store, chatId, session);
     }
 
-    private async Task BeginProductRenameAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task BeginProductRenameAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
         if (product is null)
@@ -639,7 +514,7 @@ public sealed class CommandHandler
         await Send(chatId, ProductInformation(_store.GetProduct(product.Id)!, true), null, ct);
     }
 
-    private async Task AskProductDeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task AskProductDeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
         if (product is null)
@@ -653,7 +528,7 @@ public sealed class CommandHandler
             Buttons.Rows(new[] { new Button("Да, удалить", $"px:{id}") }), ct);
     }
 
-    private async Task DeleteProductAsync(long chatId, string argument, int? messageId, CancellationToken ct)
+    internal async Task DeleteProductAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
         var product = long.TryParse(argument, out var id) ? _store.GetProduct(id) : null;
         if (product is null)

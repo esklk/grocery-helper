@@ -3,9 +3,14 @@ namespace GroceryHelper.Conversation;
 public sealed class BotController
 {
     private readonly ConversationEngine _engine;
-    private readonly CommandHandler _commands;
+    private readonly CommandRouter _commands;
 
     public BotController(ConversationEngine engine, CommandHandler commands)
+        : this(engine, new CommandRouter(commands))
+    {
+    }
+
+    public BotController(ConversationEngine engine, CommandRouter commands)
     {
         _engine = engine;
         _commands = commands;
@@ -17,7 +22,7 @@ public sealed class BotController
         CancellationToken ct = default,
         int? messageId = null)
     {
-        if (await _commands.TryHandleAsync(chatId, text, ct))
+        if (await _commands.TryHandleTextAsync(chatId, text, ct))
         {
             return;
         }

@@ -4,11 +4,13 @@ public sealed class CommandRouter
 {
     private readonly CommandHandler _handler;
     private readonly CategoryOrderFlow _categoryOrder;
+    private readonly DishAdminFlow _dishAdmin;
 
-    public CommandRouter(CommandHandler handler, CategoryOrderFlow categoryOrder)
+    public CommandRouter(CommandHandler handler, CategoryOrderFlow categoryOrder, DishAdminFlow dishAdmin)
     {
         _handler = handler;
         _categoryOrder = categoryOrder;
+        _dishAdmin = dishAdmin;
     }
 
     public async Task<bool> TryHandleTextAsync(
@@ -18,6 +20,11 @@ public sealed class CommandRouter
     {
         if (!text.StartsWith('/'))
         {
+            if (await _dishAdmin.TryHandleTextAsync(chatId, text, ct))
+            {
+                return true;
+            }
+
             return await _handler.TryHandleTextAsync(chatId, text, ct);
         }
 
@@ -82,6 +89,11 @@ public sealed class CommandRouter
             return true;
         }
 
+        if (await _dishAdmin.TryHandleCallbackAsync(chatId, data, ct, messageId))
+        {
+            return true;
+        }
+
         switch (prefix)
         {
             case "dp":
@@ -89,27 +101,6 @@ public sealed class CommandRouter
                 return true;
             case "pp":
                 await _handler.ChangeProductListPageAsync(chatId, argument, messageId, ct);
-                return true;
-            case "d":
-                await _handler.ShowDishAsync(chatId, argument, ct, messageId);
-                return true;
-            case "de":
-                await _handler.BeginEditAsync(chatId, argument, messageId, ct);
-                return true;
-            case "rn":
-                await _handler.BeginRenameAsync(chatId, argument, messageId, ct);
-                return true;
-            case "ra":
-                await _handler.RenameFromAliasAsync(chatId, argument, messageId, ct);
-                return true;
-            case "rp":
-                await _handler.ChangeRenameAliasPageAsync(chatId, argument, messageId, ct);
-                return true;
-            case "dd":
-                await _handler.AskDeleteAsync(chatId, argument, messageId, ct);
-                return true;
-            case "dx":
-                await _handler.DeleteAsync(chatId, argument, messageId, ct);
                 return true;
             case "p":
                 await _handler.ShowProductAsync(chatId, argument, ct, messageId);

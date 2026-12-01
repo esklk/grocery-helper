@@ -30,7 +30,7 @@ public class CommandHandlerTests : IDisposable
     }
 
     private CommandRouter CreateCommandRouter(CommandHandler handler)
-        => new(handler, new CategoryOrderFlow(_store, _messenger));
+        => new(handler, new CategoryOrderFlow(_store, _messenger), new DishAdminFlow(_store, _messenger));
 
     [Fact]
     public void Bot_controller_can_be_resolved_from_dependency_injection()
@@ -41,6 +41,7 @@ public class CommandHandlerTests : IDisposable
             .AddSingleton(engine)
             .AddSingleton(commands)
             .AddSingleton(new CategoryOrderFlow(_store, _messenger))
+            .AddSingleton(new DishAdminFlow(_store, _messenger))
             .AddSingleton<CommandRouter>()
             .AddSingleton<BotController>()
             .BuildServiceProvider();

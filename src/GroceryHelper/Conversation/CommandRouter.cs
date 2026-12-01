@@ -5,12 +5,18 @@ public sealed class CommandRouter
     private readonly CommandHandler _handler;
     private readonly CategoryOrderFlow _categoryOrder;
     private readonly DishAdminFlow _dishAdmin;
+    private readonly ProductAdminFlow _productAdmin;
 
-    public CommandRouter(CommandHandler handler, CategoryOrderFlow categoryOrder, DishAdminFlow dishAdmin)
+    public CommandRouter(
+        CommandHandler handler,
+        CategoryOrderFlow categoryOrder,
+        DishAdminFlow dishAdmin,
+        ProductAdminFlow productAdmin)
     {
         _handler = handler;
         _categoryOrder = categoryOrder;
         _dishAdmin = dishAdmin;
+        _productAdmin = productAdmin;
     }
 
     public async Task<bool> TryHandleTextAsync(
@@ -26,7 +32,12 @@ public sealed class CommandRouter
                 return true;
             }
 
-            return await _handler.TryHandleTextAsync(chatId, text, ct);
+            if (await _productAdmin.TryHandleTextAsync(chatId, text, ct, messageId))
+            {
+                return true;
+            }
+
+            return false;
         }
 
         var space = text.IndexOf(' ');
@@ -57,7 +68,7 @@ public sealed class CommandRouter
                 await _dishAdmin.HandleCommandAsync(chatId, argument, ct);
                 break;
             case "/products":
-                await _handler.HandleProductsAsync(chatId, argument, ct);
+                await _productAdmin.HandleCommandAsync(chatId, argument, ct);
                 break;
             case "/backup":
                 await _handler.HandleBackupAsync(chatId, ct);
@@ -101,31 +112,11 @@ public sealed class CommandRouter
             return true;
         }
 
-        switch (callback.Prefix)
-        {
-            case "dp":
-                await _handler.ChangeDishListPageAsync(chatId, callback.Argument, messageId, ct);
-                return true;
-            case "pp":
-                await _handler.ChangeProductListPageAsync(chatId, callback.Argument, messageId, ct);
-                return true;
-            case "p":
-                await _handler.ShowProductAsync(chatId, callback.Argument, ct, messageId);
-                return true;
-            case "pc":
-                await _handler.BeginProductCategoryAsync(chatId, callback.Argument, messageId, ct);
-                return true;
-            case "pn":
-                await _handler.BeginProductRenameAsync(chatId, callback.Argument, messageId, ct);
-                return true;
-            case "pd":
-                await _handler.AskProductDeleteAsync(chatId, callback.Argument, messageId, ct);
-                return true;
-            case "px":
-                await _handler.DeleteProductAsync(chatId, callback.Argument, messageId, ct);
-                return true;
-            default:
-                return false;
-        }
+        return await _productAdmin.TryHandleCallbackAsync(
+            chatId,
+            callback.Prefix,
+            callback.Argument,
+            ct,
+            messageId);
     }
 }

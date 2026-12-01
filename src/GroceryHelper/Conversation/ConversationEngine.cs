@@ -83,7 +83,7 @@ public sealed class ConversationEngine
             await HandleSkipAsync(chatId, session, messageId, ct);
         }
         else if (data.StartsWith("c:", StringComparison.Ordinal) &&
-                 session.Phase is Phase.AwaitingCategory or Phase.ChoosingProductCategory)
+                 session.Phase == Phase.AwaitingCategory)
         {
             await HandleCategoryAsync(chatId, session, data[2..], ct);
         }
@@ -490,20 +490,6 @@ public sealed class ConversationEngine
         }
 
         var category = order[index];
-        if (session.Phase == Phase.ChoosingProductCategory)
-        {
-            var product = session.ProductForCategory!;
-            _store.SetProductCategory(product, category);
-            if (session.CategoryPromptMessageId is { } messageId)
-            {
-                await _messenger.DeleteMessageAsync(chatId, messageId, ct);
-            }
-
-            SessionStorage.Clear(_store, chatId);
-            await Send(chatId, $"Категория продукта <b>{Esc(product)}</b>: {Esc(category)}.", null, ct);
-            return;
-        }
-
         _store.SetProductCategory(session.PendingProducts[0], category);
         session.PendingProducts.RemoveAt(0);
         session.Phase = Phase.Idle;

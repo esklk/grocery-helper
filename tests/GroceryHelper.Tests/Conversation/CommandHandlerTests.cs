@@ -25,9 +25,7 @@ public class CommandHandlerTests : IDisposable
 
     private CommandHandler CreateCommandHandler()
     {
-        var dishes = AdminListPresenters.CreateDishes(_store, _messenger);
-        var products = AdminListPresenters.CreateProducts(_store, _messenger);
-        return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
+        return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger));
     }
 
     private CommandRouter CreateCommandRouter(CommandHandler handler)
@@ -37,7 +35,11 @@ public class CommandHandlerTests : IDisposable
             new DishAdminFlow(
                 _store,
                 _messenger,
-                AdminListPresenters.CreateDishes(_store, _messenger)));
+                AdminListPresenters.CreateDishes(_store, _messenger)),
+            new ProductAdminFlow(
+                _store,
+                _messenger,
+                AdminListPresenters.CreateProducts(_store, _messenger)));
 
     [Fact]
     public void Bot_controller_can_be_resolved_from_dependency_injection()
@@ -52,6 +54,10 @@ public class CommandHandlerTests : IDisposable
                 _store,
                 _messenger,
                 AdminListPresenters.CreateDishes(_store, _messenger)))
+            .AddSingleton(new ProductAdminFlow(
+                _store,
+                _messenger,
+                AdminListPresenters.CreateProducts(_store, _messenger)))
             .AddSingleton<CommandRouter>()
             .AddSingleton<BotController>()
             .BuildServiceProvider();

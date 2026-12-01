@@ -6,8 +6,6 @@ namespace GroceryHelper.Data;
 
 public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
 {
-    private const int ListLimit = 30;
-
     private readonly SqliteConnection _db;
     private readonly object _gate = new();
 
@@ -103,7 +101,6 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
                 .Where(dish => query.Length == 0 ||
                                TextNormalizer.Normalize(dish.Name).Contains(query, StringComparison.Ordinal))
                 .OrderBy(dish => dish.Name, StringComparer.OrdinalIgnoreCase)
-                .Take(ListLimit)
                 .ToList();
         }
     }
@@ -274,7 +271,6 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
                 .Where(product => query.Length == 0 ||
                                  TextNormalizer.Normalize(product.Name).Contains(query, StringComparison.Ordinal))
                 .OrderBy(product => product.Name, StringComparer.OrdinalIgnoreCase)
-                .Take(ListLimit)
                 .ToList();
         }
     }

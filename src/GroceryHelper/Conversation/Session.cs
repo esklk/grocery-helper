@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using GroceryHelper.Core;
 using GroceryHelper.Data;
 
@@ -43,7 +44,8 @@ public sealed class Session
     public int RenameAliasPage { get; set; }
     public int? RenamePromptMessageId { get; set; }
     public string? ListToken { get; set; }
-    public string? ListKind { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter<AdminListKind>))]
+    public AdminListKind? ListKind { get; set; }
     public string? ListSearch { get; set; }
     public int? ListMessageId { get; set; }
     public int ListPage { get; set; }

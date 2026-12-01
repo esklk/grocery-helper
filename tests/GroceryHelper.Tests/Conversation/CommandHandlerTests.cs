@@ -290,6 +290,13 @@ public class CommandHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Products_with_no_matches_says_so()
+    {
+        await _bot.OnTextAsync(Chat, "/products нету");
+        Assert.Contains("Продуктов не найдено.", _messenger.Last.Html);
+    }
+
+    [Fact]
     public async Task Viewing_a_deleted_dish_is_handled()
     {
         await _bot.OnButtonAsync(Chat, "d:999");
@@ -297,7 +304,7 @@ public class CommandHandlerTests : IDisposable
     }
 
     [Fact]
-    public async Task Dishes_list_is_limited_to_30_results()
+    public async Task Dishes_list_reaches_results_beyond_30()
     {
         var ids = Enumerable.Range(1, 31)
             .Select(index => _store.SaveDish(null, $"Блюдо {index:00}", Array.Empty<Ingredient>()))
@@ -312,12 +319,12 @@ public class CommandHandlerTests : IDisposable
 
         var lastPage = _messenger.Last;
         Assert.Contains(" (2/2)", lastPage.Html);
-        Assert.Equal(10, lastPage.ButtonData.Count(data => data.StartsWith("d:", StringComparison.Ordinal)));
-        Assert.DoesNotContain($"d:{ids[30]}", lastPage.ButtonData);
+        Assert.Equal(11, lastPage.ButtonData.Count(data => data.StartsWith("d:", StringComparison.Ordinal)));
+        Assert.Contains($"d:{ids[30]}", lastPage.ButtonData);
     }
 
     [Fact]
-    public async Task Products_list_is_limited_to_30_results()
+    public async Task Products_list_reaches_results_beyond_30()
     {
         var ids = Enumerable.Range(1, 31)
             .Select(index =>
@@ -337,8 +344,8 @@ public class CommandHandlerTests : IDisposable
 
         var lastPage = _messenger.Last;
         Assert.Contains(" (2/2)", lastPage.Html);
-        Assert.Equal(10, lastPage.ButtonData.Count(data => data.StartsWith("p:", StringComparison.Ordinal)));
-        Assert.DoesNotContain($"p:{ids[30]}", lastPage.ButtonData);
+        Assert.Equal(11, lastPage.ButtonData.Count(data => data.StartsWith("p:", StringComparison.Ordinal)));
+        Assert.Contains($"p:{ids[30]}", lastPage.ButtonData);
     }
 
     [Fact]
@@ -369,6 +376,29 @@ public class CommandHandlerTests : IDisposable
         await _bot.OnButtonAsync(Chat, oldNext, messageId: oldList.MessageId);
 
         Assert.Contains("неактуальна", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Dish_list_page_navigation_survives_handler_restart()
+    {
+        var ids = Enumerable.Range(1, 21)
+            .Select(index => _store.SaveDish(null, $"Блюдо {index:00}", Array.Empty<Ingredient>()))
+            .ToList();
+        await _bot.OnTextAsync(Chat, "/dishes");
+        var firstPage = _messenger.Last;
+        var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
+        var restartedCommands = new CommandHandler(
+            _store,
+            _messenger,
+            new BackupRunner(_store, _messenger));
+        var restarted = new BotController(
+            new ConversationEngine(_store, _messenger, new FakeLlm()),
+            restartedCommands);
+
+        await restarted.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
+
+        Assert.Contains(" (2/2)", _messenger.Last.Html);
+        Assert.Contains($"d:{ids[20]}", _messenger.Last.ButtonData);
     }
 
     [Theory]

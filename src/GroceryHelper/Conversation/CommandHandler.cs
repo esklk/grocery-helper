@@ -41,12 +41,20 @@ public sealed class CommandHandler
         if (!text.StartsWith('/'))
         {
             var session = SessionStorage.Load(_store, chatId);
-            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct)) return false;
+            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct))
+            {
+                return false;
+            }
 
             if (session.Phase == Phase.RenamingProduct)
+            {
                 await RenameProductFromTextAsync(chatId, session, text, ct);
+            }
             else
+            {
                 await RenameDishFromTextAsync(chatId, session, text, ct);
+            }
+
             return true;
         }
 
@@ -54,7 +62,10 @@ public sealed class CommandHandler
         var command = (space < 0 ? text : text[..space]).ToLowerInvariant();
         var argument = space < 0 ? "" : text[(space + 1)..].Trim();
         var at = command.IndexOf('@');
-        if (at >= 0) command = command[..at];
+        if (at >= 0)
+        {
+            command = command[..at];
+        }
 
         switch (command)
         {
@@ -96,7 +107,11 @@ public sealed class CommandHandler
         int? messageId = null)
     {
         var colon = data.IndexOf(':');
-        if (colon < 0) return false;
+        if (colon < 0)
+        {
+            return false;
+        }
+
         var prefix = data[..colon];
         var argument = data[(colon + 1)..];
 
@@ -184,9 +199,13 @@ public sealed class CommandHandler
                 $"cu:{item.index}"));
         var keyboard = Buttons.Rows(buttons);
         if (messageId is { } id)
+        {
             await _messenger.EditMessageAsync(chatId, id, body, keyboard, ct);
+        }
         else
+        {
             await Send(chatId, body, keyboard, ct);
+        }
     }
 
     private async Task MoveCategoryUpAsync(
@@ -196,7 +215,10 @@ public sealed class CommandHandler
         CancellationToken ct)
     {
         var order = _store.GetCategoryOrder().ToList();
-        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count) return;
+        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count)
+        {
+            return;
+        }
 
         (order[index - 1], order[index]) = (order[index], order[index - 1]);
         _store.SetCategoryOrder(order);
@@ -288,9 +310,14 @@ public sealed class CommandHandler
             .ToList();
 
         if (session.RenameAliasPage > 0)
+        {
             buttons.Add(new Button("⬅️ Предыдущие", $"rp:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage - 1}"));
+        }
+
         if (session.RenameAliasPage + 1 < pageCount)
+        {
             buttons.Add(new Button("Следующие ➡️", $"rp:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage + 1}"));
+        }
 
         var prompt = session.RenameAliases.Count == 0
             ? $"Основное название блюда: <b>{Esc(dish.Name)}</b>.\nВведите новое название или отмените действие (/cancel)."
@@ -407,9 +434,13 @@ public sealed class CommandHandler
 
         var prompt = $"Введите новое название или отмените действие (/cancel).";
         if (session.RenamePromptMessageId is { } promptId)
+        {
             await _messenger.EditMessageAsync(chatId, promptId, prompt, null, ct);
+        }
         else
+        {
             session.RenamePromptMessageId = await Send(chatId, prompt, null, ct);
+        }
 
         session.Phase = Phase.RenamingDish;
         SessionStorage.Save(_store, chatId, session);

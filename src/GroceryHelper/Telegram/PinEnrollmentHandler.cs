@@ -28,12 +28,18 @@ public sealed class PinEnrollmentHandler
         bool isPrivate,
         CancellationToken ct = default)
     {
-        if (_store.IsUserAuthorized(userId)) return;
+        if (_store.IsUserAuthorized(userId))
+        {
+            return;
+        }
 
         if (!isPrivate)
         {
             if (IsStartCommand(text))
+            {
                 await Send(chatId, "Для подключения откройте со мной личный чат и отправьте /start.", ct);
+            }
+
             return;
         }
 
@@ -77,9 +83,13 @@ public sealed class PinEnrollmentHandler
 
         var attempts = _store.RecordEnrollmentFailure(userId);
         if (attempts >= 3 || _store.IsEnrollmentBlocked(userId))
+        {
             await Send(chatId, "Доступ заблокирован после трёх неверных PIN. Обратитесь к владельцу бота.", ct);
+        }
         else
+        {
             await Send(chatId, $"Неверный PIN. Осталось попыток: {3 - attempts}.", ct);
+        }
     }
 
     private bool PinsMatch(string candidate)
@@ -93,9 +103,17 @@ public sealed class PinEnrollmentHandler
     private static bool IsStartCommand(string text)
     {
         var command = text.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-        if (command is null) return false;
+        if (command is null)
+        {
+            return false;
+        }
+
         var at = command.IndexOf('@');
-        if (at >= 0) command = command[..at];
+        if (at >= 0)
+        {
+            command = command[..at];
+        }
+
         return string.Equals(command, "/start", StringComparison.OrdinalIgnoreCase);
     }
 

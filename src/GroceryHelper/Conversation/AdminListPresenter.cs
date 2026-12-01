@@ -58,9 +58,14 @@ public sealed class AdminListPresenter<T>
             .Select(item => new Button(_definition.Label(item), $"{_definition.ItemCallbackPrefix}:{_definition.Id(item)}"))
             .ToList();
         if (page > 0)
+        {
             buttons.Add(new Button("⬅️ Предыдущая", $"{_definition.PageCallbackPrefix}:{session.ListToken}:{page - 1}"));
+        }
+
         if (page + 1 < pageCount)
+        {
             buttons.Add(new Button("Следующая ➡️", $"{_definition.PageCallbackPrefix}:{session.ListToken}:{page + 1}"));
+        }
 
         var html = $"{_definition.SelectionPrompt} ({page + 1}/{pageCount})";
         var keyboard = Buttons.Rows(buttons);

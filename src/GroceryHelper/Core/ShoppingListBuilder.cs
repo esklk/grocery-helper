@@ -30,10 +30,15 @@ public static class ShoppingListBuilder
             foreach (var ingredient in plannedDish.Dish.Ingredients)
             {
                 var key = TextNormalizer.Normalize(ingredient.Product);
-                if (key.Length == 0) continue;
+                if (key.Length == 0)
+                {
+                    continue;
+                }
 
                 if (!products.TryGetValue(key, out var accumulator))
+                {
                     products[key] = accumulator = new Acc(ingredient.Product);
+                }
 
                 if (ingredient.Quantity is { } quantity)
                 {
@@ -55,7 +60,10 @@ public static class ShoppingListBuilder
             {
                 var category = categoryOf(accumulator.Product);
                 if (category is null || !fullOrder.Contains(category))
+                {
                     category = Uncategorized;
+                }
+
                 return new ShoppingItem(
                     accumulator.Product,
                     category,

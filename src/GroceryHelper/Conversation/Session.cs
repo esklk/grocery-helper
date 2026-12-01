@@ -58,7 +58,11 @@ public static class SessionStorage
     public static Session Load(IGroceryStore store, long chatId)
     {
         var json = store.LoadSession(chatId);
-        if (json is null) return new Session();
+        if (json is null)
+        {
+            return new Session();
+        }
+
         try
         {
             return JsonSerializer.Deserialize<Session>(json) ?? new Session();

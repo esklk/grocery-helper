@@ -39,7 +39,9 @@ public sealed class BotService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(_options.EnrollmentPin))
+        {
             _log.LogWarning("Telegram PIN enrollment is disabled; no users can enroll.");
+        }
 
         var offset = 0;
         while (!ct.IsCancellationRequested)
@@ -106,24 +108,36 @@ public sealed class BotService : BackgroundService
             return;
         }
 
-        if (!_store.TryMarkUpdateProcessed(update.Id)) return;
+        if (!_store.TryMarkUpdateProcessed(update.Id))
+        {
+            return;
+        }
 
         try
         {
             if (userId is not { } id || !_store.IsUserAuthorized(id))
             {
                 if (text is not null && userId is { } unregisteredId)
+                {
                     await _enrollment.HandleTextAsync(chatId, unregisteredId, text, isPrivate, ct);
+                }
+
                 return;
             }
 
             if (update.CallbackQuery is { } query)
+            {
                 await _bot.AnswerCallbackQuery(query.Id, cancellationToken: ct);
+            }
 
             if (text is not null)
+            {
                 await _controller.OnTextAsync(chatId, text, ct, incomingMessageId);
+            }
             else if (data is not null)
+            {
                 await _controller.OnButtonAsync(chatId, data, ct, callbackMessageId);
+            }
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

@@ -13,7 +13,11 @@ public static class LlmResponseParser
         {
             using var document = JsonDocument.Parse(json);
             var choices = document.RootElement.GetProperty("choices");
-            if (choices.GetArrayLength() == 0) return null;
+            if (choices.GetArrayLength() == 0)
+            {
+                return null;
+            }
+
             return choices[0].GetProperty("message").GetProperty("content").GetString();
         }
         catch (Exception exception) when (
@@ -54,7 +58,9 @@ public static class LlmResponseParser
         {
             var key = TextNormalizer.Normalize(product);
             if (key.Length == 0 || !productNames.TryAdd(key, product))
+            {
                 return null;
+            }
         }
 
         var categoryNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -62,7 +68,9 @@ public static class LlmResponseParser
         {
             var canonical = category.Trim();
             if (canonical.Length == 0 || !categoryNames.TryAdd(canonical, canonical))
+            {
                 return null;
+            }
         }
 
         try
@@ -73,7 +81,9 @@ public static class LlmResponseParser
                 !root.TryGetProperty("categories", out var entries) ||
                 entries.ValueKind != JsonValueKind.Array ||
                 entries.GetArrayLength() != products.Count)
+            {
                 return null;
+            }
 
             var assigned = new Dictionary<string, ProductCategoryAssignment>(StringComparer.Ordinal);
             foreach (var entry in entries.EnumerateArray())
@@ -83,14 +93,18 @@ public static class LlmResponseParser
                     productElement.ValueKind != JsonValueKind.String ||
                     !entry.TryGetProperty("category", out var categoryElement) ||
                     categoryElement.ValueKind != JsonValueKind.String)
+                {
                     return null;
+                }
 
                 var productKey = TextNormalizer.Normalize(productElement.GetString()!);
                 var categoryValue = categoryElement.GetString()!.Trim();
                 if (!productNames.TryGetValue(productKey, out var productName) ||
                     assigned.ContainsKey(productKey) ||
                     !categoryNames.TryGetValue(categoryValue, out var categoryName))
+                {
                     return null;
+                }
 
                 assigned.Add(productKey, new ProductCategoryAssignment(productName, categoryName));
             }

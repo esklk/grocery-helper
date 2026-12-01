@@ -12,14 +12,22 @@ var builder = Host.CreateApplicationBuilder(args);
 
 var telegram = builder.Configuration.GetSection("Telegram").Get<TelegramOptions>() ?? new TelegramOptions();
 if (string.IsNullOrWhiteSpace(telegram.Token))
+{
     throw new InvalidOperationException("Telegram:Token is not configured (env var Telegram__Token).");
+}
+
 if (string.IsNullOrWhiteSpace(telegram.EnrollmentPin))
+{
     throw new InvalidOperationException("Telegram:EnrollmentPin is not configured (env var Telegram__EnrollmentPin).");
+}
 
 var llm = builder.Configuration.GetSection("Llm").Get<LlmOptions>() ?? new LlmOptions();
 var dbPath = builder.Configuration["Database:Path"] ?? "data/grocery.db";
 var directory = Path.GetDirectoryName(Path.GetFullPath(dbPath));
-if (!string.IsNullOrEmpty(directory)) Directory.CreateDirectory(directory);
+if (!string.IsNullOrEmpty(directory))
+{
+    Directory.CreateDirectory(directory);
+}
 
 builder.Services.AddSingleton<IGroceryStore>(_ => new SqliteGroceryStore(dbPath));
 builder.Services.AddSingleton(telegram);
@@ -28,12 +36,16 @@ builder.Services.AddSingleton<IMessenger, TelegramMessenger>();
 builder.Services.AddSingleton<PinEnrollmentHandler>();
 
 if (string.IsNullOrWhiteSpace(llm.Url) || string.IsNullOrWhiteSpace(llm.ApiKey))
+{
     builder.Services.AddSingleton<ILlmClient, NullLlmClient>();
+}
 else
+{
     builder.Services.AddSingleton<ILlmClient>(services => new OpenAiCompatibleLlmClient(
         new HttpClient(),
         llm,
         services.GetRequiredService<ILogger<OpenAiCompatibleLlmClient>>()));
+}
 
 builder.Services.AddSingleton<ConversationEngine>();
 builder.Services.AddSingleton<BackupRunner>();

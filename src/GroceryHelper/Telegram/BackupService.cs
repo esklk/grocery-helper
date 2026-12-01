@@ -60,7 +60,10 @@ public sealed class BackupService : BackgroundService
             return;
         }
 
-        if (now - last < Interval) return;
+        if (now - last < Interval)
+        {
+            return;
+        }
 
         foreach (var id in _store.GetAuthorizedUsers())
         {

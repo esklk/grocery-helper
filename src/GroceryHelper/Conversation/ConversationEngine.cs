@@ -75,14 +75,22 @@ public sealed class ConversationEngine
         var session = SessionStorage.Load(_store, chatId);
 
         if (data.StartsWith("m:", StringComparison.Ordinal) && session.Phase == Phase.ConfirmingMatch)
+        {
             await HandleMatchAsync(chatId, session, data[2..], messageId, ct);
+        }
         else if (data == "skip" && session.Phase == Phase.AwaitingIngredients)
+        {
             await HandleSkipAsync(chatId, session, messageId, ct);
+        }
         else if (data.StartsWith("c:", StringComparison.Ordinal) &&
                  session.Phase is Phase.AwaitingCategory or Phase.ChoosingProductCategory)
+        {
             await HandleCategoryAsync(chatId, session, data[2..], ct);
+        }
         else
+        {
             await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
+        }
     }
 
     private async Task StartPlanAsync(long chatId, string text, CancellationToken ct)
@@ -164,7 +172,10 @@ public sealed class ConversationEngine
         foreach (var candidate in match.Candidates)
         {
             var dish = _store.GetDish(candidate.DishId);
-            if (dish is not null) buttons.Add(new Button(dish.Name, $"m:{candidate.DishId}"));
+            if (dish is not null)
+            {
+                buttons.Add(new Button(dish.Name, $"m:{candidate.DishId}"));
+            }
         }
 
         buttons.Add(new Button("➕ Новое блюдо", "m:new"));
@@ -219,7 +230,9 @@ public sealed class ConversationEngine
             "Количества указывайте на одного человека (на 1 порцию): штуки («Куриные ножки 4») или с единицей («Мука 100 г», «Молоко 0,2 л»). Если количество неважно, не пишите его.\n" +
             "Отправьте продукты, по одному в строке, например:\n<pre>Куриные ножки 4\nЧеснок</pre>\n";
         if (draft is not null)
+        {
             text += $"Черновик — поправьте и отправьте:\n<pre>{Esc(draft)}</pre>";
+        }
 
         await Send(
             chatId,
@@ -269,7 +282,10 @@ public sealed class ConversationEngine
         bool complete,
         CancellationToken ct)
     {
-        if (session.PlanStatusMessageId is not { } messageId) return;
+        if (session.PlanStatusMessageId is not { } messageId)
+        {
+            return;
+        }
 
         var names = _store.GetDishNames();
         var recognized = session.Lines.Count(line =>
@@ -283,7 +299,10 @@ public sealed class ConversationEngine
               $"В базе: {recognized}, нужно уточнить: {session.Lines.Count - recognized}." +
               (session.SkippedCount == 0 ? "" : $" Пропущено: {session.SkippedCount}.");
 
-        if (status == session.PlanStatusText) return;
+        if (status == session.PlanStatusText)
+        {
+            return;
+        }
 
         await _messenger.EditMessageAsync(chatId, messageId, status, null, ct);
         session.PlanStatusText = status;
@@ -298,20 +317,27 @@ public sealed class ConversationEngine
         IReadOnlyList<string> categories,
         IReadOnlyList<ProductCategoryAssignment>? suggested)
     {
-        if (suggested is null || suggested.Count != products.Count) return null;
+        if (suggested is null || suggested.Count != products.Count)
+        {
+            return null;
+        }
 
         var productNames = new Dictionary<string, string>(StringComparer.Ordinal);
         foreach (var product in products)
         {
             var key = TextNormalizer.Normalize(product);
             if (key.Length == 0 || !productNames.TryAdd(key, product))
+            {
                 return null;
+            }
         }
 
         var categoryNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var category in categories)
             if (category.Length == 0 || !categoryNames.TryAdd(category, category))
+            {
                 return null;
+            }
 
         var mapped = new Dictionary<string, ProductCategoryAssignment>(StringComparer.Ordinal);
         foreach (var assignment in suggested)
@@ -321,7 +347,9 @@ public sealed class ConversationEngine
             if (!productNames.TryGetValue(productKey, out var product) ||
                 mapped.ContainsKey(productKey) ||
                 !categoryNames.TryGetValue(categoryKey, out var category))
+            {
                 return null;
+            }
 
             mapped.Add(productKey, new ProductCategoryAssignment(product, category));
         }
@@ -385,7 +413,9 @@ public sealed class ConversationEngine
             await Send(chatId, "Сохранено.", null, ct);
         }
         else
+        {
             await AdvanceAsync(chatId, session, ct);
+        }
     }
 
     private async Task AskNextCategoryAsync(long chatId, Session session, CancellationToken ct)
@@ -435,7 +465,10 @@ public sealed class ConversationEngine
             var product = session.ProductForCategory!;
             _store.SetProductCategory(product, category);
             if (session.CategoryPromptMessageId is { } messageId)
+            {
                 await _messenger.DeleteMessageAsync(chatId, messageId, ct);
+            }
+
             SessionStorage.Clear(_store, chatId);
             await Send(chatId, $"Категория продукта <b>{Esc(product)}</b>: {Esc(category)}.", null, ct);
             return;
@@ -485,7 +518,9 @@ public sealed class ConversationEngine
         foreach (var line in session.Lines)
         {
             if (line.DishId is { } id && _store.GetDish(id) is { } dish)
+            {
                 plan.Add(new PlannedDish(dish, line.Meals));
+            }
         }
 
         SessionStorage.Clear(_store, chatId);
@@ -519,7 +554,10 @@ public sealed class ConversationEngine
             var messageId = await _messenger.SendAsync(chatId, copyMessages[index], keyboard, ct);
             checklist.CopyMessageIds.Add(messageId);
             if (isLastMessage)
+            {
                 checklist.CopyMessageId = messageId;
+            }
+
             SaveChecklist(chatId, checklist);
         }
     }
@@ -691,7 +729,11 @@ public sealed class ConversationEngine
         var current = new ChecklistPageView(
             ChecklistPageText(checklist.CurrentPage, pages.Count),
             ChecklistKeyboard(checklist, checklist.CurrentPage));
-        if (checklist.MessageIds.Count == 0) return;
+        if (checklist.MessageIds.Count == 0)
+        {
+            return;
+        }
+
         var messageId = checklist.MessageIds[0];
         foreach (var oldMessageId in checklist.MessageIds.Skip(1))
             await _messenger.DeleteMessageAsync(chatId, oldMessageId, ct);
@@ -716,7 +758,11 @@ public sealed class ConversationEngine
             .Select(page => page.ToList())
             .ToList();
 
-        if (pages.Count == 0) pages.Add(new List<ShoppingChecklistItem>());
+        if (pages.Count == 0)
+        {
+            pages.Add(new List<ShoppingChecklistItem>());
+        }
+
         return pages;
     }
 
@@ -755,17 +801,25 @@ public sealed class ConversationEngine
 
         var pageCount = ChecklistPages(checklist).Count;
         if (pageIndex == pageCount - 1)
+        {
             rows.Add(new[]
             {
                 new Button(
-                checklist.ShowCheckedItems is not false ? "⏫ Скрыть отмеченные ⏫" : "⏬ Показать отмеченные ⏬",
+                    checklist.ShowCheckedItems is not false ? "⏫ Скрыть отмеченные ⏫" : "⏬ Показать отмеченные ⏬",
                     $"cv:{checklist.Token}")
             });
+        }
 
         if (pageIndex > 0)
+        {
             rows.Add(new[] { new Button("⬅️ Предыдущая", $"cp:{checklist.Token}:{pageIndex - 1}") });
+        }
+
         if (pageIndex + 1 < pageCount)
+        {
             rows.Add(new[] { new Button("Следующая ➡️", $"cp:{checklist.Token}:{pageIndex + 1}") });
+        }
+
         return rows;
     }
 

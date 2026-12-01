@@ -57,7 +57,10 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
         IReadOnlyList<string> categories,
         CancellationToken ct)
     {
-        if (products.Count == 0) return Array.Empty<ProductCategoryAssignment>();
+        if (products.Count == 0)
+        {
+            return Array.Empty<ProductCategoryAssignment>();
+        }
 
         var system =
             "Для каждого продукта из списка выбери ровно одну категорию магазина из разрешённого списка. " +
@@ -74,7 +77,10 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
 
     private async Task<string?> ChatAsync(string system, string user, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(_options.Url)) return null;
+        if (string.IsNullOrWhiteSpace(_options.Url))
+        {
+            return null;
+        }
 
         try
         {
@@ -97,9 +103,13 @@ public sealed class OpenAiCompatibleLlmClient : ILlmClient
                 Content = JsonContent.Create(body, mediaType: null, options: Json)
             };
             if (string.Equals(_options.ApiKeyHeader, "Authorization", StringComparison.OrdinalIgnoreCase))
+            {
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _options.ApiKey);
+            }
             else
+            {
                 request.Headers.Add(_options.ApiKeyHeader, _options.ApiKey);
+            }
 
             using var response = await _http.SendAsync(request, timeout.Token);
             if (!response.IsSuccessStatusCode)

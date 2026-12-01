@@ -46,7 +46,11 @@ public sealed class FakeMessenger : IMessenger
         EditedMessageIds.Add(messageId);
         MessageOperations.Add(("edit_markup", messageId));
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
-        if (index >= 0) Messages[index] = Messages[index] with { Keyboard = keyboard };
+        if (index >= 0)
+        {
+            Messages[index] = Messages[index] with { Keyboard = keyboard };
+        }
+
         return Task.CompletedTask;
     }
 
@@ -60,7 +64,11 @@ public sealed class FakeMessenger : IMessenger
         EditedTextMessageIds.Add(messageId);
         MessageOperations.Add(("edit_text", messageId));
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
-        if (index >= 0) Messages[index] = Messages[index] with { Html = html, Keyboard = keyboard };
+        if (index >= 0)
+        {
+            Messages[index] = Messages[index] with { Html = html, Keyboard = keyboard };
+        }
+
         return Task.CompletedTask;
     }
 

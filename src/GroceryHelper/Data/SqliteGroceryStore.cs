@@ -64,7 +64,11 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
             using (var command = Cmd("SELECT name FROM dishes WHERE id=@id", ("@id", id)))
             {
                 var value = command.ExecuteScalar();
-                if (value is null) return null;
+                if (value is null)
+                {
+                    return null;
+                }
+
                 name = (string)value;
             }
 
@@ -138,7 +142,9 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
                        ("@name", name)))
             {
                 if (command.ExecuteNonQuery() != 1)
+                {
                     throw new InvalidOperationException($"Dish name '{name}' is already assigned to another dish.");
+                }
             }
 
             for (var position = 0; position < ingredients.Count; position++)
@@ -162,21 +168,28 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
     {
         var displayName = name.Trim();
         var nameKey = TextNormalizer.Normalize(displayName);
-        if (nameKey.Length == 0) return false;
+        if (nameKey.Length == 0)
+        {
+            return false;
+        }
 
         lock (_gate)
         {
             using var transaction = _db.BeginTransaction();
             using (var command = Cmd("SELECT 1 FROM dishes WHERE id=@id", ("@id", id)))
                 if (command.ExecuteScalar() is null)
+                {
                     return false;
+                }
 
             using (var command = Cmd("SELECT dish_id FROM dish_names WHERE name_key=@key", ("@key", nameKey)))
             {
                 var existingDishId = command.ExecuteScalar();
                 if (existingDishId is not null &&
                     Convert.ToInt64(existingDishId, CultureInfo.InvariantCulture) != id)
+                {
                     return false;
+                }
             }
 
             Exec("UPDATE dish_names SET is_primary=0 WHERE dish_id=@id AND is_primary=1", ("@id", id));
@@ -295,7 +308,10 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         {
             using var productCommand = Cmd("SELECT name_key FROM products WHERE id=@id", ("@id", productId));
             var nameKey = productCommand.ExecuteScalar() as string;
-            if (nameKey is null) return Array.Empty<DishSummary>();
+            if (nameKey is null)
+            {
+                return Array.Empty<DishSummary>();
+            }
 
             var dishes = new Dictionary<long, DishSummary>();
             using var command = Cmd(
@@ -304,7 +320,9 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
             while (reader.Read())
             {
                 if (TextNormalizer.Normalize(reader.GetString(2)) == nameKey)
+                {
                     dishes.TryAdd(reader.GetInt64(0), new DishSummary(reader.GetInt64(0), reader.GetString(1)));
+                }
             }
             return dishes.Values.ToList();
         }
@@ -314,7 +332,10 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
     {
         var displayName = name.Trim();
         var nameKey = TextNormalizer.Normalize(displayName);
-        if (nameKey.Length == 0) return false;
+        if (nameKey.Length == 0)
+        {
+            return false;
+        }
 
         lock (_gate)
         {
@@ -323,14 +344,19 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
             using (var command = Cmd("SELECT name_key FROM products WHERE id=@id", ("@id", id)))
             {
                 oldNameKey = command.ExecuteScalar() as string ?? "";
-                if (oldNameKey.Length == 0) return false;
+                if (oldNameKey.Length == 0)
+                {
+                    return false;
+                }
             }
 
             using (var command = Cmd("SELECT id FROM products WHERE name_key=@key", ("@key", nameKey)))
             {
                 var existingId = command.ExecuteScalar();
                 if (existingId is not null && Convert.ToInt64(existingId, CultureInfo.InvariantCulture) != id)
+                {
                     return false;
+                }
             }
 
             Exec("UPDATE products SET name_key=@key, name=@name WHERE id=@id", ("@key", nameKey), ("@name", displayName), ("@id", id));
@@ -339,7 +365,10 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
             using (var reader = command.ExecuteReader())
                 while (reader.Read())
                     if (TextNormalizer.Normalize(reader.GetString(2)) == oldNameKey)
+                    {
                         affectedIngredients.Add((reader.GetInt64(0), reader.GetInt32(1)));
+                    }
+
             foreach (var ingredient in affectedIngredients)
                 Exec("UPDATE ingredients SET product=@name WHERE dish_id=@dishId AND position=@position",
                     ("@name", displayName), ("@dishId", ingredient.DishId), ("@position", ingredient.Position));
@@ -561,7 +590,11 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
     {
         lock (_gate)
         {
-            if (File.Exists(path)) File.Delete(path);
+            if (File.Exists(path))
+            {
+                File.Delete(path);
+            }
+
             Exec("VACUUM INTO @path", ("@path", path));
         }
     }
@@ -571,7 +604,10 @@ public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
         lock (_gate)
         {
             using var command = Cmd("SELECT COUNT(*) FROM categories");
-            if ((long)command.ExecuteScalar()! > 0) return;
+            if ((long)command.ExecuteScalar()! > 0)
+            {
+                return;
+            }
         }
 
         SetCategoryOrder(DefaultCategories.All);

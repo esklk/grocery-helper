@@ -68,14 +68,24 @@ public static class Migrator
     {
         var current = (int)GetVersion(db);
         if (current > scripts.Count)
+        {
             throw new InvalidOperationException(
                 $"Database schema version {current} is newer than this application supports ({scripts.Count}).");
-        if (current == scripts.Count) return current;
+        }
+
+        if (current == scripts.Count)
+        {
+            return current;
+        }
 
         if (current > 0 && backupPathPrefix is not null)
         {
             var backupPath = $"{backupPathPrefix}.bak-v{current}";
-            if (File.Exists(backupPath)) File.Delete(backupPath);
+            if (File.Exists(backupPath))
+            {
+                File.Delete(backupPath);
+            }
+
             Execute(db, "VACUUM INTO @path", ("@path", backupPath));
         }
 

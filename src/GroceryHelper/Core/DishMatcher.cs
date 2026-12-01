@@ -17,7 +17,9 @@ public static class DishMatcher
 
         var exact = names.FirstOrDefault(name => name.NameKey == key);
         if (exact is not null)
+        {
             return new MatchResult(MatchKind.Exact, new[] { new MatchCandidate(exact.DishId, 1.0) });
+        }
 
         var candidates = names
             .GroupBy(name => name.DishId)
@@ -37,15 +39,24 @@ public static class DishMatcher
     /// <summary>Dice coefficient over character bigrams, from 0 to 1.</summary>
     public static double Similarity(string a, string b)
     {
-        if (a == b) return 1.0;
-        if (a.Length < 2 || b.Length < 2) return 0.0;
+        if (a == b)
+        {
+            return 1.0;
+        }
+
+        if (a.Length < 2 || b.Length < 2)
+        {
+            return 0.0;
+        }
 
         var bigramsA = Bigrams(a);
         var bigramsB = Bigrams(b);
         var common = 0;
         foreach (var (bigram, count) in bigramsA)
             if (bigramsB.TryGetValue(bigram, out var other))
+            {
                 common += Math.Min(count, other);
+            }
 
         return 2.0 * common / ((a.Length - 1) + (b.Length - 1));
     }

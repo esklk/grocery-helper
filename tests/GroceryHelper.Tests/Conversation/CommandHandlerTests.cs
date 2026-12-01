@@ -11,11 +11,12 @@ public class CommandHandlerTests : IDisposable
     private const long Chat = 1;
     private readonly SqliteGroceryStore _store = new(":memory:");
     private readonly FakeMessenger _messenger = new();
+    private readonly FakeLlm _llm = new();
     private readonly BotController _bot;
 
     public CommandHandlerTests()
     {
-        var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
+        var engine = new ConversationEngine(_store, _messenger, _llm);
         var commands = CreateCommandHandler();
         _bot = new BotController(engine, CreateCommandRouter(commands));
     }
@@ -30,17 +31,27 @@ public class CommandHandlerTests : IDisposable
     }
 
     private CommandRouter CreateCommandRouter(CommandHandler handler)
-        => new(handler, new CategoryOrderFlow(_store, _messenger));
+        => new(
+            handler,
+            new CategoryOrderFlow(_store, _messenger),
+            new DishAdminFlow(
+                _store,
+                _messenger,
+                AdminListPresenters.CreateDishes(_store, _messenger)));
 
     [Fact]
     public void Bot_controller_can_be_resolved_from_dependency_injection()
     {
-        var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
+        var engine = new ConversationEngine(_store, _messenger, _llm);
         var commands = CreateCommandHandler();
         using var services = new ServiceCollection()
             .AddSingleton(engine)
             .AddSingleton(commands)
             .AddSingleton(new CategoryOrderFlow(_store, _messenger))
+            .AddSingleton(new DishAdminFlow(
+                _store,
+                _messenger,
+                AdminListPresenters.CreateDishes(_store, _messenger)))
             .AddSingleton<CommandRouter>()
             .AddSingleton<BotController>()
             .BuildServiceProvider();
@@ -162,6 +173,63 @@ public class CommandHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Dish_edit_uses_its_category_flow_and_completes_after_category_selection()
+    {
+        var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        _store.SetProductCategory("Картошка", "Овощи");
+
+        await _bot.OnTextAsync(Chat, "/dishes");
+        var list = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"d:{id}", messageId: list.MessageId);
+        var details = _messenger.Last;
+        await _bot.OnButtonAsync(Chat, $"de:{id}", messageId: details.MessageId);
+        var editPrompt = _messenger.Last;
+
+        await _bot.OnTextAsync(Chat, "Картошка 3\nЯйцо 1", messageId: 99);
+
+        Assert.Equal(
+            new[] { new Ingredient("Картошка", 3m), new Ingredient("Яйцо", 1m) },
+            _store.GetDish(id)!.Ingredients);
+        Assert.Contains(99, _messenger.DeletedMessageIds);
+        Assert.Equal(Phase.AwaitingCategory, SessionStorage.Load(_store, Chat).Phase);
+        Assert.Contains("В какой категории продукт", _messenger.Last.Html);
+
+        var categoryPrompt = _messenger.Last;
+        var restartedEngine = new ConversationEngine(_store, _messenger, _llm);
+        var restarted = new BotController(
+            restartedEngine,
+            CreateCommandRouter(CreateCommandHandler()));
+        await restarted.OnButtonAsync(Chat, "c:12", messageId: categoryPrompt.MessageId);
+
+        Assert.Equal("Яйца", _store.GetProductCategory("Яйцо"));
+        Assert.Contains(categoryPrompt.MessageId, _messenger.DeletedMessageIds);
+        Assert.Contains("Сохранено", _messenger.Last.Html);
+        Assert.Null(_store.LoadSession(Chat));
+        Assert.DoesNotContain(editPrompt.MessageId, _messenger.DeletedMessageIds);
+    }
+
+    [Fact]
+    public async Task Dish_edit_applies_valid_batch_category_suggestions()
+    {
+        _llm.BatchCategories = new[]
+        {
+            new ProductCategoryAssignment("Яйцо", "Яйца")
+        };
+        var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        _store.SetProductCategory("Картошка", "Овощи");
+
+        await _bot.OnButtonAsync(Chat, $"d:{id}");
+        await _bot.OnButtonAsync(Chat, $"de:{id}");
+        await _bot.OnTextAsync(Chat, "Яйцо 1");
+
+        Assert.Equal("Яйца", _store.GetProductCategory("Яйцо"));
+        Assert.Equal(1, _llm.BatchCategoryCalls);
+        Assert.Contains("автоматически распределены", _messenger.Messages[^2].Html);
+        Assert.Contains("Сохранено", _messenger.Last.Html);
+        Assert.Null(_store.LoadSession(Chat));
+    }
+
+    [Fact]
     public async Task Rename_from_alias_promotes_it_and_keeps_old_names_and_ingredients()
     {
         var id = _store.SaveDish(null, "Борщ", new[] { new Ingredient("Свёкла", 1m) });
@@ -277,8 +345,9 @@ public class CommandHandlerTests : IDisposable
         var aliasButton = _messenger.Last.ButtonData.Single(data =>
             data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
         var restartedCommands = CreateCommandHandler();
+        var restartedEngine = new ConversationEngine(_store, _messenger, new FakeLlm());
         var restarted = new BotController(
-            new ConversationEngine(_store, _messenger, new FakeLlm()),
+            restartedEngine,
             CreateCommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
@@ -414,8 +483,9 @@ public class CommandHandlerTests : IDisposable
         var firstPage = _messenger.Last;
         var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
         var restartedCommands = CreateCommandHandler();
+        var restartedEngine = new ConversationEngine(_store, _messenger, new FakeLlm());
         var restarted = new BotController(
-            new ConversationEngine(_store, _messenger, new FakeLlm()),
+            restartedEngine,
             CreateCommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);

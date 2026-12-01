@@ -4,6 +4,8 @@ namespace GroceryHelper.Conversation;
 
 public sealed class CategoryOrderFlow
 {
+    private const string MoveCategoryUpPrefix = "cu";
+
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
 
@@ -18,16 +20,16 @@ public sealed class CategoryOrderFlow
 
     public async Task<bool> TryHandleCallbackAsync(
         long chatId,
-        string data,
+        string prefix,
+        string argument,
         CancellationToken ct = default,
         int? messageId = null)
     {
-        if (!data.StartsWith("cu:", StringComparison.Ordinal))
+        if (prefix != MoveCategoryUpPrefix)
         {
             return false;
         }
 
-        var argument = data["cu:".Length..];
         var order = _store.GetCategoryOrder().ToList();
         if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count)
         {

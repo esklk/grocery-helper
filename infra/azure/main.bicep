@@ -14,7 +14,7 @@ param keyVaultResourceGroup string = resourceGroup().name
 param telegramTokenSecretName string = 'TelegramToken'
 
 @description('Key Vault secret name containing the Telegram enrollment PIN.')
-param enrollmentPinSecretName string = 'EnrollmentPassword'
+param enrollmentPinSecretName string = 'EnrollmentPin'
 
 @description('LLM provider. Omit or select Disabled to run without an LLM.')
 @allowed([
@@ -31,6 +31,7 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
 
 var suffix = take(uniqueString(subscription().id, resourceGroup().id), 12)
 var registryName = 'gh${suffix}'
+var registryLoginServer = '${registryName}.azurecr.io'
 var storageAccountName = 'ghdata${suffix}'
 var environmentName = 'grocery-helper-env'
 var containerAppName = 'grocery-helper'
@@ -53,11 +54,6 @@ var llmModel = llmProvider == 'Gemini'
 
 var appSecrets = concat([
   {
-    name: 'telegram-token'
-    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${telegramTokenSecretName}'
-    identity: keyVaultIdentity.id
-  }
-  {
     name: 'enrollment-pin'
     keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${enrollmentPinSecretName}'
     identity: keyVaultIdentity.id
@@ -68,7 +64,13 @@ var appSecrets = concat([
     keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${llmApiKeySecretName}'
     identity: keyVaultIdentity.id
   }
-] : [])
+] : [], [
+  {
+    name: 'telegram-token'
+    keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${telegramTokenSecretName}'
+    identity: keyVaultIdentity.id
+  }
+])
 
 var appSecretEnv = concat([
   {
@@ -86,7 +88,7 @@ var appSecretEnv = concat([
   }
 ] : [])
 
-resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
+resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' = {
   name: registryName
   location: location
   sku: {
@@ -94,6 +96,18 @@ resource registry 'Microsoft.ContainerRegistry/registries@2023-07-01' = {
   }
   properties: {
     adminUserEnabled: false
+    anonymousPullEnabled: false
+    dataEndpointEnabled: false
+    encryption: {
+      status: 'disabled'
+    }
+    policies: {
+      azureADAuthenticationAsArmPolicy: {
+        status: 'enabled'
+      }
+    }
+    networkRuleBypassAllowedForTasks: false
+    roleAssignmentMode: 'LegacyRegistryPermissions'
   }
 }
 
@@ -122,6 +136,7 @@ resource fileShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-0
   properties: {
     shareQuota: 100
     enabledProtocols: 'SMB'
+    accessTier: 'TransactionOptimized'
   }
 }
 
@@ -132,7 +147,28 @@ resource environment 'Microsoft.App/managedEnvironments@2024-03-01' = {
     appLogsConfiguration: {
       destination: 'azure-monitor'
     }
+    peerAuthentication: {
+      mtls: {
+        enabled: false
+      }
+    }
+    peerTrafficConfiguration: {
+      encryption: {
+        enabled: false
+      }
+    }
   }
+}
+
+module logging 'logging.bicep' = {
+  name: 'configure-container-app-logging'
+  params: {
+    location: location
+    environmentName: environmentName
+  }
+  dependsOn: [
+    environment
+  ]
 }
 
 var storageAccountKey = storageAccount.listKeys().keys[0].value
@@ -195,7 +231,7 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
       activeRevisionsMode: 'Multiple'
       registries: [
         {
-          server: registry.properties.loginServer
+          server: registryLoginServer
           identity: imageIdentity.id
         }
       ]
@@ -269,3 +305,4 @@ output containerAppName string = containerAppName
 output environmentName string = environment.name
 output storageAccountName string = storageAccount.name
 output fileShareName string = fileShare.name
+output logAnalyticsWorkspaceName string = logging.outputs.logAnalyticsWorkspaceName

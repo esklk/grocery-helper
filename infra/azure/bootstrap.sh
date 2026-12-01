@@ -9,7 +9,7 @@ llm_provider="${LLM_PROVIDER:-Disabled}"
 template="infra/azure/main.bicep"
 
 az extension add --name containerapp --upgrade
-for provider in Microsoft.App Microsoft.ContainerRegistry Microsoft.Storage Microsoft.ManagedIdentity Microsoft.Authorization Microsoft.OperationalInsights; do
+for provider in Microsoft.App Microsoft.ContainerRegistry Microsoft.Storage Microsoft.ManagedIdentity Microsoft.Authorization Microsoft.OperationalInsights Microsoft.Insights; do
   az provider register --namespace "$provider" --wait
 done
 
@@ -41,7 +41,6 @@ acr_name="$(az deployment group show \
   --query properties.outputs.acrName.value \
   --output tsv)"
 
-az acr config authentication-as-arm update --registry "$acr_name" --status enabled --output none
 az acr build --registry "$acr_name" --image grocery-helper:bootstrap .
 
 acr_login_server="$(az acr show --name "$acr_name" --query loginServer --output tsv)"

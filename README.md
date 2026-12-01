@@ -70,8 +70,37 @@ docker run -d --name grocery-helper --restart unless-stopped \
 
 Однократное создание ресурсов требует Azure CLI, выбранной подписки и прав на создание ресурсов
 и role assignments. Скрипт зарегистрирует необходимые Azure resource providers, создаст resource
-group, ACR, Storage account, Container Apps environment и начальный образ. Эти ресурсы могут
-создавать расходы в Azure.
+group, ACR, Storage account, Container Apps environment, Log Analytics workspace и начальный
+образ. Container Apps отправляет container stdout/stderr и системные логи в Log Analytics; их
+можно искать в Azure Portal в workspace через **Logs** (таблицы `ContainerAppConsoleLogs_CL` и
+`ContainerAppSystemLogs_CL`). Хранение настроено на 30 дней. В Azure это аналогично CloudWatch:
+Azure Monitor — сервис мониторинга, а Log Analytics — место хранения и запросов логов. Расходы
+на Log Analytics зависят от объёма ingestion, поэтому учитывайте их при provisioning.
+
+Для существующего deployment обновите только logging resources, не пересоздавая настройки приложения:
+
+```bash
+az deployment group create \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
+  --template-file infra/azure/logging.bicep \
+  --parameters location="${AZURE_LOCATION:-westeurope}"
+```
+
+Для полного reconciliation существующей production-инфраструктуры используйте сохранённые
+не-секретные параметры и текущий image tag:
+
+```bash
+current_image="$(az containerapp show \
+  --name grocery-helper \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
+  --query properties.template.containers[0].image \
+  --output tsv)"
+az deployment group create \
+  --resource-group "$AZURE_RESOURCE_GROUP" \
+  --template-file infra/azure/main.bicep \
+  --parameters @infra/azure/production.parameters.json \
+    containerImage="$current_image"
+```
 
 ```bash
 export AZURE_RESOURCE_GROUP='grocery-helper-rg'
@@ -85,7 +114,7 @@ export AZURE_KEY_VAULT_RESOURCE_GROUP="$AZURE_RESOURCE_GROUP"
 bash infra/azure/bootstrap.sh
 ```
 
-В Key Vault должны существовать secrets `TelegramToken` и `EnrollmentPassword`. Для включения
+В Key Vault должны существовать secrets `TelegramToken` и `EnrollmentPin`. Для включения
 LLM также добавьте secret `GeminiToken` или `GroqToken` для выбранного provider. Это **secrets**,
 не Key Vault keys. Key Vault должен использовать Azure RBAC permission model. Bicep создаёт
 отдельную managed identity для чтения secrets и назначает ей роль `Key Vault Secrets User` на

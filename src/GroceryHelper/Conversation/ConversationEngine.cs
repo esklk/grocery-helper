@@ -34,6 +34,9 @@ public sealed class ConversationEngine
             case Phase.AwaitingIngredients:
                 await HandleIngredientsAsync(chatId, session, text, messageId, ct);
                 break;
+            case Phase.EditingDish:
+                await HandleEditAsync(chatId, session, text, messageId, ct);
+                break;
             default:
                 await Send(chatId, "Выберите вариант кнопкой выше или отправьте /cancel.", null, ct);
                 break;
@@ -415,16 +418,34 @@ public sealed class ConversationEngine
         }
     }
 
-    internal async Task ContinueAfterDishEditAsync(
+    private async Task HandleEditAsync(
         long chatId,
         Session session,
-        IReadOnlyList<Ingredient> ingredients,
+        string text,
+        int? messageId,
         CancellationToken ct)
     {
+        var ingredients = IngredientTextParser.Parse(text);
+        if (ingredients.Count == 0)
+        {
+            await Send(chatId, "Не увидел ни одного продукта. Отправьте новый список целиком или /cancel.", null, ct);
+            return;
+        }
+
+        var dish = session.EditDishId is { } id ? _store.GetDish(id) : null;
+        if (dish is null)
+        {
+            SessionStorage.Clear(_store, chatId);
+            await Send(chatId, "Блюдо не найдено.", null, ct);
+            return;
+        }
+
+        _store.SaveDish(dish.Id, dish.Name, ingredients);
         session.Phase = Phase.Idle;
         session.EditDishId = null;
         session.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
+        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
 
     private async Task AskNextCategoryAsync(long chatId, Session session, CancellationToken ct)

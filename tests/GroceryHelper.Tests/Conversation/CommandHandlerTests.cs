@@ -18,7 +18,7 @@ public class CommandHandlerTests : IDisposable
     {
         var engine = new ConversationEngine(_store, _messenger, _llm);
         var commands = CreateCommandHandler();
-        _bot = new BotController(engine, CreateCommandRouter(commands, engine));
+        _bot = new BotController(engine, CreateCommandRouter(commands));
     }
 
     public void Dispose() => _store.Dispose();
@@ -30,15 +30,14 @@ public class CommandHandlerTests : IDisposable
         return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
     }
 
-    private CommandRouter CreateCommandRouter(CommandHandler handler, ConversationEngine engine)
+    private CommandRouter CreateCommandRouter(CommandHandler handler)
         => new(
             handler,
             new CategoryOrderFlow(_store, _messenger),
             new DishAdminFlow(
                 _store,
                 _messenger,
-                AdminListPresenters.CreateDishes(_store, _messenger),
-                engine));
+                AdminListPresenters.CreateDishes(_store, _messenger)));
 
     [Fact]
     public void Bot_controller_can_be_resolved_from_dependency_injection()
@@ -52,8 +51,7 @@ public class CommandHandlerTests : IDisposable
             .AddSingleton(new DishAdminFlow(
                 _store,
                 _messenger,
-                AdminListPresenters.CreateDishes(_store, _messenger),
-                engine))
+                AdminListPresenters.CreateDishes(_store, _messenger)))
             .AddSingleton<CommandRouter>()
             .AddSingleton<BotController>()
             .BuildServiceProvider();
@@ -200,7 +198,7 @@ public class CommandHandlerTests : IDisposable
         var restartedEngine = new ConversationEngine(_store, _messenger, _llm);
         var restarted = new BotController(
             restartedEngine,
-            CreateCommandRouter(CreateCommandHandler(), restartedEngine));
+            CreateCommandRouter(CreateCommandHandler()));
         await restarted.OnButtonAsync(Chat, "c:12", messageId: categoryPrompt.MessageId);
 
         Assert.Equal("Яйца", _store.GetProductCategory("Яйцо"));
@@ -350,7 +348,7 @@ public class CommandHandlerTests : IDisposable
         var restartedEngine = new ConversationEngine(_store, _messenger, new FakeLlm());
         var restarted = new BotController(
             restartedEngine,
-            CreateCommandRouter(restartedCommands, restartedEngine));
+            CreateCommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
 
@@ -488,7 +486,7 @@ public class CommandHandlerTests : IDisposable
         var restartedEngine = new ConversationEngine(_store, _messenger, new FakeLlm());
         var restarted = new BotController(
             restartedEngine,
-            CreateCommandRouter(restartedCommands, restartedEngine));
+            CreateCommandRouter(restartedCommands));
 
         await restarted.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
 

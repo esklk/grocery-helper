@@ -1,4 +1,5 @@
 using GroceryHelper.Core;
+using GroceryHelper.Conversation.State;
 using GroceryHelper.Data;
 
 namespace GroceryHelper.Conversation;
@@ -43,37 +44,36 @@ public sealed class AdminListPresenter<T>
         var items = _find(search);
         if (items.Count == 0 && messageId is null)
         {
+            var emptySession = SessionStorage.Load(_store, chatId);
+            if (emptySession.AdminList?.Kind == _definition.Kind)
+            {
+                emptySession.AdminList = null;
+                emptySession.ActiveInteraction = InteractionKind.None;
+                SessionStorage.Save(_store, chatId, emptySession);
+            }
+
             await _messenger.SendAsync(chatId, _definition.EmptyMessage, null, ct);
             return;
         }
 
         var pageCount = Math.Max(1, (items.Count + PageSize - 1) / PageSize);
         var session = SessionStorage.Load(_store, chatId);
-        if (messageId is null || session.ListMessageId != messageId)
+        if (messageId is null || session.AdminList?.MessageId != messageId)
         {
-            session.ListToken = Guid.NewGuid().ToString("N")[..8];
-            session.ListKind = _definition.Kind;
-            session.ListSearch = search;
-            session.ListPage = page;
             session.AdminList = new AdminListState
             {
                 Kind = _definition.Kind,
-                Token = session.ListToken,
+                Token = Guid.NewGuid().ToString("N")[..8],
                 Search = search,
                 Page = page
             };
-            session.ActiveInteraction = _definition.Kind == AdminListKind.Dishes
-                ? InteractionKind.AdminDishList
-                : InteractionKind.AdminProductList;
+            session.ActiveInteraction = InteractionKind.AdminList;
         }
         else
         {
-            session.ListPage = page;
-            if (session.AdminList is not null)
-            {
-                session.AdminList.Page = page;
-            }
+            session.AdminList!.Page = page;
         }
+        var listState = session.AdminList!;
 
         var buttons = items
             .Skip(page * PageSize)
@@ -82,25 +82,25 @@ public sealed class AdminListPresenter<T>
             .ToList();
         if (page > 0)
         {
-            buttons.Add(new Button("⬅️ Предыдущая", $"{_definition.PageCallbackPrefix}:{session.ListToken}:{page - 1}"));
+            buttons.Add(new Button("⬅️ Предыдущая", $"{_definition.PageCallbackPrefix}:{listState.Token}:{page - 1}"));
         }
 
         if (page + 1 < pageCount)
         {
-            buttons.Add(new Button("Следующая ➡️", $"{_definition.PageCallbackPrefix}:{session.ListToken}:{page + 1}"));
+            buttons.Add(new Button("Следующая ➡️", $"{_definition.PageCallbackPrefix}:{listState.Token}:{page + 1}"));
         }
 
         var html = $"{_definition.SelectionPrompt} ({page + 1}/{pageCount})";
         var keyboard = Buttons.Rows(buttons);
         if (messageId is { } id)
         {
-            session.ListMessageId = id;
+            listState.MessageId = id;
             SessionStorage.Save(_store, chatId, session);
             await _messenger.EditMessageAsync(chatId, id, html, keyboard, ct);
         }
         else
         {
-            session.ListMessageId = await _messenger.SendAsync(chatId, html, keyboard, ct);
+            listState.MessageId = await _messenger.SendAsync(chatId, html, keyboard, ct);
             SessionStorage.Save(_store, chatId, session);
         }
     }
@@ -113,23 +113,24 @@ public sealed class AdminListPresenter<T>
     {
         var parts = argument.Split(':');
         var session = SessionStorage.Load(_store, chatId);
-        if (parts.Length != 2 || messageId is null || session.ListMessageId != messageId ||
-            session.ListKind != _definition.Kind || session.ListToken != parts[0] ||
+        var listState = session.AdminList;
+        if (parts.Length != 2 || messageId is null || listState?.MessageId != messageId ||
+            listState.Kind != _definition.Kind || listState.Token != parts[0] ||
             !int.TryParse(parts[1], out var page))
         {
             await SendStaleCallbackAsync(chatId, ct);
             return;
         }
 
-        var count = _find(session.ListSearch).Count;
+        var count = _find(listState.Search).Count;
         var pageCount = Math.Max(1, (count + PageSize - 1) / PageSize);
-        if (page < 0 || page >= pageCount || (page != session.ListPage - 1 && page != session.ListPage + 1))
+        if (page < 0 || page >= pageCount || (page != listState.Page - 1 && page != listState.Page + 1))
         {
             await SendStaleCallbackAsync(chatId, ct);
             return;
         }
 
-        await ShowAsync(chatId, session.ListSearch ?? "", page, messageId, ct);
+        await ShowAsync(chatId, listState.Search ?? "", page, messageId, ct);
     }
 
     private Task SendStaleCallbackAsync(long chatId, CancellationToken ct)

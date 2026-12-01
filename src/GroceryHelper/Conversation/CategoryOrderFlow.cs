@@ -1,4 +1,5 @@
 using GroceryHelper.Data;
+using GroceryHelper.Conversation.State;
 
 namespace GroceryHelper.Conversation;
 
@@ -31,7 +32,6 @@ public sealed class CategoryOrderFlow
             return;
         }
 
-        session.Phase = Phase.Idle;
         SessionStorage.Save(_store, chatId, session);
         await ShowCategoriesAsync(chatId, ct);
     }

@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using GroceryHelper.Conversation.State;
 using GroceryHelper.Core;
 using GroceryHelper.Data;
 using GroceryHelper.Llm;
@@ -26,15 +27,15 @@ public sealed class ConversationEngine
         int? messageId = null)
     {
         var session = SessionStorage.Load(_store, chatId);
-        switch (session.Phase)
+        switch (session.ActiveInteraction)
         {
-            case Phase.Idle:
+            case InteractionKind.None:
                 await StartPlanAsync(chatId, text, ct);
                 break;
-            case Phase.AwaitingIngredients:
+            case InteractionKind.AwaitingIngredients:
                 await HandleIngredientsAsync(chatId, session, text, messageId, ct);
                 break;
-            case Phase.EditingDish:
+            case InteractionKind.EditingDish:
                 await HandleEditAsync(chatId, session, text, messageId, ct);
                 break;
             default:
@@ -74,16 +75,16 @@ public sealed class ConversationEngine
 
         var session = SessionStorage.Load(_store, chatId);
 
-        if (data.StartsWith("m:", StringComparison.Ordinal) && session.Phase == Phase.ConfirmingMatch)
+        if (data.StartsWith("m:", StringComparison.Ordinal) && session.ActiveInteraction == InteractionKind.ConfirmingMatch)
         {
             await HandleMatchAsync(chatId, session, data[2..], messageId, ct);
         }
-        else if (data == "skip" && session.Phase == Phase.AwaitingIngredients)
+        else if (data == "skip" && session.ActiveInteraction == InteractionKind.AwaitingIngredients)
         {
             await HandleSkipAsync(chatId, session, messageId, ct);
         }
         else if (data.StartsWith("c:", StringComparison.Ordinal) &&
-                 session.Phase == Phase.AwaitingCategory)
+                 session.ActiveInteraction == InteractionKind.AwaitingCategory)
         {
             await HandleCategoryAsync(chatId, session, data[2..], ct);
         }
@@ -112,13 +113,16 @@ public sealed class ConversationEngine
         var session = new Session
         {
             ActiveInteraction = InteractionKind.Planning,
-            Lines = parsed.Select(line => new PlannedLine { Name = line.Name, Meals = line.Meals }).ToList()
+            Planning = new PlanningState
+            {
+                Lines = parsed.Select(line => new PlannedLine { Name = line.Name, Meals = line.Meals }).ToList()
+            }
         };
 
         var statusText =
             $"Распознано блюд: {parsed.Count}. В базе: {known}, нужно уточнить: {parsed.Count - known}.";
-        session.PlanStatusText = statusText;
-        session.PlanStatusMessageId = await Send(
+        session.Planning.PlanStatusText = statusText;
+        session.Planning.PlanStatusMessageId = await Send(
             chatId,
             statusText,
             null,
@@ -128,9 +132,10 @@ public sealed class ConversationEngine
 
     private async Task AdvanceAsync(long chatId, Session session, CancellationToken ct)
     {
-        while (session.Cursor < session.Lines.Count)
+        var planning = session.Planning!;
+        while (planning.Cursor < planning.Lines.Count)
         {
-            var line = session.Lines[session.Cursor];
+            var line = planning.Lines[planning.Cursor];
             if (line.DishId is null)
             {
                 var match = DishMatcher.Match(line.Name, _store.GetDishNames());
@@ -152,7 +157,7 @@ public sealed class ConversationEngine
                 }
             }
 
-            session.Cursor++;
+            planning.Cursor++;
         }
 
         await FinishAsync(chatId, session, ct);
@@ -165,9 +170,8 @@ public sealed class ConversationEngine
         MatchResult match,
         CancellationToken ct)
     {
-        session.Phase = Phase.ConfirmingMatch;
         session.ActiveInteraction = InteractionKind.ConfirmingMatch;
-        session.Candidates = match.Candidates.Select(candidate => candidate.DishId).ToList();
+        session.Planning!.Candidates = match.Candidates.Select(candidate => candidate.DishId).ToList();
         SessionStorage.Save(_store, chatId, session);
 
         var buttons = new List<Button>();
@@ -195,7 +199,8 @@ public sealed class ConversationEngine
         int? messageId,
         CancellationToken ct)
     {
-        var line = session.Lines[session.Cursor];
+        var planning = session.Planning!;
+        var line = planning.Lines[planning.Cursor];
         if (arg == "new")
         {
             await DeleteMessageIfKnownAsync(chatId, messageId, ct);
@@ -203,7 +208,7 @@ public sealed class ConversationEngine
             return;
         }
 
-        if (!long.TryParse(arg, out var id) || !session.Candidates.Contains(id))
+        if (!long.TryParse(arg, out var id) || !planning.Candidates.Contains(id))
         {
             await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
             return;
@@ -212,17 +217,15 @@ public sealed class ConversationEngine
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
         _store.AddSynonym(id, line.Name);
         line.DishId = id;
-        session.Phase = Phase.Idle;
         session.ActiveInteraction = InteractionKind.None;
-        session.Candidates.Clear();
+        planning.Candidates.Clear();
         await AdvanceAsync(chatId, session, ct);
     }
 
     private async Task BeginNewDishAsync(long chatId, Session session, PlannedLine line, CancellationToken ct)
     {
-        session.Phase = Phase.AwaitingIngredients;
         session.ActiveInteraction = InteractionKind.AwaitingIngredients;
-        session.Candidates.Clear();
+        session.Planning!.Candidates.Clear();
         SessionStorage.Save(_store, chatId, session);
 
         var draft = await WithTypingAsync(
@@ -259,11 +262,11 @@ public sealed class ConversationEngine
             return;
         }
 
-        var line = session.Lines[session.Cursor];
+        var planning = session.Planning!;
+        var line = planning.Lines[planning.Cursor];
         line.DishId = _store.SaveDish(null, line.Name, ingredients);
-        session.Phase = Phase.Idle;
         session.ActiveInteraction = InteractionKind.None;
-        session.PendingProducts = UnknownProducts(ingredients);
+        planning.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
@@ -275,9 +278,9 @@ public sealed class ConversationEngine
         CancellationToken ct)
     {
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        session.Lines.RemoveAt(session.Cursor);
-        session.SkippedCount++;
-        session.Phase = Phase.Idle;
+        var planning = session.Planning!;
+        planning.Lines.RemoveAt(planning.Cursor);
+        planning.SkippedCount++;
         session.ActiveInteraction = InteractionKind.None;
         await AdvanceAsync(chatId, session, ct);
     }
@@ -288,30 +291,31 @@ public sealed class ConversationEngine
         bool complete,
         CancellationToken ct)
     {
-        if (session.PlanStatusMessageId is not { } messageId)
+        var planning = session.Planning!;
+        if (planning.PlanStatusMessageId is not { } messageId)
         {
             return;
         }
 
         var names = _store.GetDishNames();
-        var recognized = session.Lines.Count(line =>
+        var recognized = planning.Lines.Count(line =>
             line.DishId is not null ||
             DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
         var status = complete
-            ? session.SkippedCount == 0
+            ? planning.SkippedCount == 0
                 ? $"Все блюда распознаны: {recognized}."
-                : $"Список обработан. Распознано блюд: {recognized}, пропущено: {session.SkippedCount}."
-            : $"Распознано блюд: {session.Lines.Count + session.SkippedCount}. " +
-              $"В базе: {recognized}, нужно уточнить: {session.Lines.Count - recognized}." +
-              (session.SkippedCount == 0 ? "" : $" Пропущено: {session.SkippedCount}.");
+                : $"Список обработан. Распознано блюд: {recognized}, пропущено: {planning.SkippedCount}."
+            : $"Распознано блюд: {planning.Lines.Count + planning.SkippedCount}. " +
+              $"В базе: {recognized}, нужно уточнить: {planning.Lines.Count - recognized}." +
+              (planning.SkippedCount == 0 ? "" : $" Пропущено: {planning.SkippedCount}.");
 
-        if (status == session.PlanStatusText)
+        if (status == planning.PlanStatusText)
         {
             return;
         }
 
         await _messenger.EditMessageAsync(chatId, messageId, status, null, ct);
-        session.PlanStatusText = status;
+        planning.PlanStatusText = status;
         SessionStorage.Save(_store, chatId, session);
     }
 
@@ -379,15 +383,16 @@ public sealed class ConversationEngine
         CancellationToken ct,
         bool tryBatchCategorization = false)
     {
-        if (session.PendingProducts.Count > 0 && tryBatchCategorization)
+        var planning = session.Planning!;
+        if (planning.PendingProducts.Count > 0 && tryBatchCategorization)
         {
             var categories = _store.GetCategoryOrder();
-            var suggested = await _llm.SuggestCategoriesAsync(session.PendingProducts, categories, ct);
-            var assignments = NormalizeCategoryAssignments(session.PendingProducts, categories, suggested);
+            var suggested = await _llm.SuggestCategoriesAsync(planning.PendingProducts, categories, ct);
+            var assignments = NormalizeCategoryAssignments(planning.PendingProducts, categories, suggested);
             if (assignments is not null)
             {
                 _store.SetProductCategories(assignments);
-                session.PendingProducts.Clear();
+                planning.PendingProducts.Clear();
                 var summary = string.Join(
                     "\n",
                     assignments.Select(assignment =>
@@ -400,20 +405,20 @@ public sealed class ConversationEngine
             }
         }
 
-        if (session.PendingProducts.Count > 0)
+        if (planning.PendingProducts.Count > 0)
         {
             await AskNextCategoryAsync(chatId, session, ct);
             await UpdatePlanStatusAsync(chatId, session, false, ct);
             return;
         }
 
-        if (session.CategoryPromptMessageId is { } messageId)
+        if (session.CategorySelection?.PromptMessageId is { } messageId)
         {
             await _messenger.DeleteMessageAsync(chatId, messageId, ct);
-            session.CategoryPromptMessageId = null;
+            session.CategorySelection = null;
         }
 
-        if (session.Lines.Count == 0)
+        if (planning.Lines.Count == 0)
         {
             SessionStorage.Clear(_store, chatId);
             await Send(chatId, "Сохранено.", null, ct);
@@ -438,7 +443,7 @@ public sealed class ConversationEngine
             return;
         }
 
-        var dish = session.EditDishId is { } id ? _store.GetDish(id) : null;
+        var dish = session.DishEdit is { } edit ? _store.GetDish(edit.DishId) : null;
         if (dish is null)
         {
             SessionStorage.Clear(_store, chatId);
@@ -447,25 +452,27 @@ public sealed class ConversationEngine
         }
 
         _store.SaveDish(dish.Id, dish.Name, ingredients);
-        session.Phase = Phase.Idle;
         session.ActiveInteraction = InteractionKind.None;
-        session.EditDishId = null;
-        session.PendingProducts = UnknownProducts(ingredients);
+        session.DishEdit = null;
+        session.Planning ??= new PlanningState();
+        session.Planning.PendingProducts = UnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
 
     private async Task AskNextCategoryAsync(long chatId, Session session, CancellationToken ct)
     {
-        var product = session.PendingProducts[0];
+        var planning = session.Planning!;
+        var product = planning.PendingProducts[0];
         var order = _store.GetCategoryOrder();
         var suggested = await WithTypingAsync(
             chatId,
             token => _llm.SuggestCategoryAsync(product, order, token),
             ct);
 
-        session.Phase = Phase.AwaitingCategory;
         session.ActiveInteraction = InteractionKind.AwaitingCategory;
+        session.CategorySelection ??= new CategorySelectionState { Product = product };
+        session.CategorySelection.Product = product;
         SessionStorage.Save(_store, chatId, session);
 
         var buttons = order
@@ -477,13 +484,13 @@ public sealed class ConversationEngine
 
         var text = $"В какой категории продукт <b>{Esc(product)}</b>?";
         var keyboard = Buttons.Rows(buttons, 2);
-        if (session.CategoryPromptMessageId is { } messageId)
+        if (session.CategorySelection.PromptMessageId is { } messageId)
         {
             await _messenger.EditMessageAsync(chatId, messageId, text, keyboard, ct);
         }
         else
         {
-            session.CategoryPromptMessageId = await Send(chatId, text, keyboard, ct);
+            session.CategorySelection.PromptMessageId = await Send(chatId, text, keyboard, ct);
             SessionStorage.Save(_store, chatId, session);
         }
     }
@@ -498,9 +505,9 @@ public sealed class ConversationEngine
         }
 
         var category = order[index];
-        _store.SetProductCategory(session.PendingProducts[0], category);
-        session.PendingProducts.RemoveAt(0);
-        session.Phase = Phase.Idle;
+        var planning = session.Planning!;
+        _store.SetProductCategory(planning.PendingProducts[0], category);
+        planning.PendingProducts.RemoveAt(0);
         session.ActiveInteraction = InteractionKind.None;
         await AfterCategoriesAsync(chatId, session, ct);
     }
@@ -510,7 +517,7 @@ public sealed class ConversationEngine
         await UpdatePlanStatusAsync(chatId, session, true, ct);
 
         var plan = new List<PlannedDish>();
-        foreach (var line in session.Lines)
+        foreach (var line in session.Planning!.Lines)
         {
             if (line.DishId is { } id && _store.GetDish(id) is { } dish)
             {

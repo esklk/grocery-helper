@@ -1,5 +1,6 @@
 using System.Net;
 using GroceryHelper.Core;
+using GroceryHelper.Conversation.State;
 using GroceryHelper.Data;
 
 namespace GroceryHelper.Conversation;
@@ -33,7 +34,7 @@ public sealed class ProductAdminFlow
         if (!SessionStorage.TryStartModal(
                 _store,
                 chatId,
-                InteractionKind.AdminProductList,
+                InteractionKind.AdminList,
                 out var session))
         {
             await _messenger.SendAsync(
@@ -60,7 +61,7 @@ public sealed class ProductAdminFlow
         int? messageId = null)
     {
         var session = SessionStorage.Load(_store, chatId);
-        if (session.Phase != Phase.RenamingProduct)
+        if (session.ActiveInteraction != InteractionKind.RenamingProduct)
         {
             return false;
         }
@@ -95,7 +96,7 @@ public sealed class ProductAdminFlow
                 break;
             case CategoryPrefix:
                 var session = SessionStorage.Load(_store, chatId);
-                if (session.Phase != Phase.ChoosingProductCategory)
+                if (session.ActiveInteraction != InteractionKind.ChoosingProductCategory)
                 {
                     return false;
                 }
@@ -156,18 +157,16 @@ public sealed class ProductAdminFlow
 
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
         session.ActiveInteraction = InteractionKind.ChoosingProductCategory;
-        session.Phase = Phase.ChoosingProductCategory;
-        session.ProductForCategory = product.Name;
-        session.Planning = new PlanningState { ProductForCategory = product.Name };
-        session.ActiveInteraction = InteractionKind.ChoosingProductCategory;
+        session.CategorySelection = new CategorySelectionState { Product = product.Name };
         session.AdminList = null;
         session.DishEdit = null;
         session.DishRename = null;
         session.ProductRename = null;
+        session.Planning = null;
         SessionStorage.Save(_store, chatId, session);
         var buttons = _store.GetCategoryOrder()
             .Select((name, index) => new Button(name, $"c:{index}"));
-        session.CategoryPromptMessageId = await _messenger.SendAsync(
+        session.CategorySelection!.PromptMessageId = await _messenger.SendAsync(
             chatId,
             $"Новая категория для <b>{Esc(product.Name)}</b>:",
             Buttons.Rows(buttons, 2),
@@ -200,14 +199,13 @@ public sealed class ProductAdminFlow
 
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
         session.ActiveInteraction = InteractionKind.RenamingProduct;
-        session.Phase = Phase.RenamingProduct;
-        session.RenameProductId = id;
         session.ProductRename = new ProductRenameState { ProductId = id };
         session.AdminList = null;
         session.DishEdit = null;
         session.DishRename = null;
         session.Planning = null;
-        session.RenameProductPromptMessageId = await _messenger.SendAsync(
+        session.CategorySelection = null;
+        session.ProductRename!.PromptMessageId = await _messenger.SendAsync(
             chatId,
             $"Введите новое название для <b>{Esc(product.Name)}</b> или отмените действие (/cancel).",
             null,
@@ -217,7 +215,7 @@ public sealed class ProductAdminFlow
 
     private async Task RenameProductFromTextAsync(long chatId, Session session, string text, CancellationToken ct)
     {
-        var product = session.RenameProductId is { } id ? _store.GetProduct(id) : null;
+        var product = session.ProductRename is { } rename ? _store.GetProduct(rename.ProductId) : null;
         if (product is null)
         {
             SessionStorage.Clear(_store, chatId);
@@ -238,7 +236,7 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, session.RenameProductPromptMessageId, ct);
+        await DeleteMessageIfKnownAsync(chatId, session.ProductRename?.PromptMessageId, ct);
         SessionStorage.Clear(_store, chatId);
         await _messenger.SendAsync(chatId, ProductInformation(_store.GetProduct(product.Id)!, true), null, ct);
     }
@@ -283,10 +281,10 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        var product = session.ProductForCategory!;
+        var product = session.CategorySelection!.Product!;
         var category = order[index];
         _store.SetProductCategory(product, category);
-        if (session.CategoryPromptMessageId is { } messageId)
+        if (session.CategorySelection?.PromptMessageId is { } messageId)
         {
             await _messenger.DeleteMessageAsync(chatId, messageId, ct);
         }

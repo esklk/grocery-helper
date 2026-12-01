@@ -1,0 +1,11 @@
+using GroceryHelper.Conversation;
+
+namespace GroceryHelper.Tests.Support;
+
+public sealed record Sent(
+    int MessageId,
+    long ChatId,
+    string Html,
+    IReadOnlyList<IReadOnlyList<Button>>? Keyboard,
+    IReadOnlyList<string> ButtonData,
+    IReadOnlyList<string> ButtonTexts);

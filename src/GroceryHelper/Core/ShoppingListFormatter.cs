@@ -23,7 +23,11 @@ public static class ShoppingListFormatter
 
         void Flush()
         {
-            if (current.Count == 0) return;
+            if (current.Count == 0)
+            {
+                return;
+            }
+
             messages.Add($"<pre>{string.Join('\n', current.Select(Esc))}</pre>");
             current.Clear();
             currentLength = 0;
@@ -33,10 +37,14 @@ public static class ShoppingListFormatter
         {
             var line = item;
             if (line.Length > maxLen)
+            {
                 throw new ArgumentException("A shopping-list item exceeds the Telegram message limit.", nameof(items));
+            }
 
             if (current.Count > 0 && currentLength + line.Length + 1 > maxLen)
+            {
                 Flush();
+            }
 
             current.Add(line);
             currentLength += line.Length + (current.Count > 1 ? 1 : 0);
@@ -50,7 +58,10 @@ public static class ShoppingListFormatter
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxLen);
         var items = OrderedItems(list).Select(FormatItemHtml).ToList();
-        if (items.Count == 0) return new[] { "Список пуст." };
+        if (items.Count == 0)
+        {
+            return new[] { "Список пуст." };
+        }
 
         var messages = new List<string>();
         var current = new StringBuilder();
@@ -62,11 +73,19 @@ public static class ShoppingListFormatter
                 current.Clear();
             }
 
-            if (current.Length > 0) current.Append('\n');
+            if (current.Length > 0)
+            {
+                current.Append('\n');
+            }
+
             current.Append(item);
         }
 
-        if (current.Length > 0) messages.Add(current.ToString());
+        if (current.Length > 0)
+        {
+            messages.Add(current.ToString());
+        }
+
         return messages;
     }
 
@@ -80,11 +99,20 @@ public static class ShoppingListFormatter
         var isSinglePiece = item.Totals.Count == 1 &&
                             item.Totals[0] is { Unit: null, Quantity: 1m };
         if (item.Totals.Count > 0 && !isSinglePiece)
+        {
             builder.Append(' ').Append(string.Join(" + ", item.Totals.Select(AmountText)));
+        }
+
         if (item.UnquantifiedIn.Count > 0 && item.Totals.Count > 0)
+        {
             builder.Append(" + ещё в: ").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceText)));
+        }
+
         if (item.Totals.Count == 0)
+        {
             builder.Append(" (").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceText))).Append(')');
+        }
+
         return builder.ToString();
     }
 
@@ -94,11 +122,20 @@ public static class ShoppingListFormatter
         var isSinglePiece = item.Totals.Count == 1 &&
                             item.Totals[0] is { Unit: null, Quantity: 1m };
         if (item.Totals.Count > 0 && !isSinglePiece)
+        {
             builder.Append(' ').Append(string.Join(" + ", item.Totals.Select(AmountTextHtml)));
+        }
+
         if (item.UnquantifiedIn.Count > 0 && item.Totals.Count > 0)
+        {
             builder.Append(" + ещё в: ").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceTextHtml)));
+        }
+
         if (item.Totals.Count == 0)
+        {
             builder.Append(" (").Append(string.Join(", ", item.UnquantifiedIn.Select(SourceTextHtml))).Append(')');
+        }
+
         return builder.ToString();
     }
 

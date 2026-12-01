@@ -1,19 +1,6 @@
 using GroceryHelper.Conversation;
-using GroceryHelper.Core;
-using GroceryHelper.Llm;
 
 namespace GroceryHelper.Tests.Support;
-
-public sealed record Sent(int MessageId, long ChatId, string Html, IReadOnlyList<IReadOnlyList<Button>>? Keyboard)
-{
-    public IEnumerable<string> ButtonData
-        => Keyboard?.SelectMany(row => row).Select(button => button.Data) ?? Enumerable.Empty<string>();
-
-    public IEnumerable<string> ButtonTexts
-        => Keyboard?.SelectMany(row => row).Select(button => button.Text) ?? Enumerable.Empty<string>();
-}
-
-public sealed record SentFile(long ChatId, string Path, string Caption, bool ExistedAtSend);
 
 public sealed class FakeMessenger : IMessenger
 {
@@ -33,7 +20,7 @@ public sealed class FakeMessenger : IMessenger
         CancellationToken ct = default)
     {
         var id = Messages.Count + 1;
-        Messages.Add(new Sent(id, chatId, html, keyboard));
+        Messages.Add(CreateSent(id, chatId, html, keyboard));
         return Task.FromResult(id);
     }
 
@@ -46,7 +33,12 @@ public sealed class FakeMessenger : IMessenger
         EditedMessageIds.Add(messageId);
         MessageOperations.Add(("edit_markup", messageId));
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
-        if (index >= 0) Messages[index] = Messages[index] with { Keyboard = keyboard };
+        if (index >= 0)
+        {
+            var message = Messages[index];
+            Messages[index] = CreateSent(messageId, chatId, message.Html, keyboard);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -60,7 +52,11 @@ public sealed class FakeMessenger : IMessenger
         EditedTextMessageIds.Add(messageId);
         MessageOperations.Add(("edit_text", messageId));
         var index = Messages.FindIndex(message => message.MessageId == messageId && message.ChatId == chatId);
-        if (index >= 0) Messages[index] = Messages[index] with { Html = html, Keyboard = keyboard };
+        if (index >= 0)
+        {
+            Messages[index] = CreateSent(messageId, chatId, html, keyboard);
+        }
+
         return Task.CompletedTask;
     }
 
@@ -82,33 +78,20 @@ public sealed class FakeMessenger : IMessenger
         Files.Add(new SentFile(chatId, path, caption, File.Exists(path)));
         return Task.CompletedTask;
     }
-}
 
-public sealed class FakeLlm : ILlmClient
-{
-    public string? Ingredients { get; set; }
-    public string? Category { get; set; }
-    public IReadOnlyList<ProductCategoryAssignment>? BatchCategories { get; set; }
-    public IReadOnlyList<string> LastBatchProducts { get; private set; } = Array.Empty<string>();
-    public int BatchCategoryCalls { get; private set; }
-    public int SingleCategoryCalls { get; private set; }
-
-    public Task<string?> SuggestIngredientsAsync(string dishName, CancellationToken ct)
-        => Task.FromResult(Ingredients);
-
-    public Task<string?> SuggestCategoryAsync(string product, IReadOnlyList<string> categories, CancellationToken ct)
+    private static Sent CreateSent(
+        int messageId,
+        long chatId,
+        string html,
+        IReadOnlyList<IReadOnlyList<Button>>? keyboard)
     {
-        SingleCategoryCalls++;
-        return Task.FromResult(Category);
-    }
-
-    public Task<IReadOnlyList<ProductCategoryAssignment>?> SuggestCategoriesAsync(
-        IReadOnlyList<string> products,
-        IReadOnlyList<string> categories,
-        CancellationToken ct)
-    {
-        BatchCategoryCalls++;
-        LastBatchProducts = products.ToList();
-        return Task.FromResult(BatchCategories);
+        var buttons = keyboard?.SelectMany(row => row).ToList() ?? new List<Button>();
+        return new Sent(
+            messageId,
+            chatId,
+            html,
+            keyboard,
+            buttons.Select(button => button.Data).ToList(),
+            buttons.Select(button => button.Text).ToList());
     }
 }

@@ -23,11 +23,21 @@ public static class ListParser
         foreach (var rawLine in text.Split('\n'))
         {
             var line = rawLine.Trim();
-            if (line.Length == 0) continue;
-            if (Headers.Contains(TextNormalizer.Normalize(line))) continue;
+            if (line.Length == 0)
+            {
+                continue;
+            }
+
+            if (Headers.Contains(TextNormalizer.Normalize(line)))
+            {
+                continue;
+            }
 
             line = Numbering.Replace(line, "").Trim();
-            if (line.Length == 0) continue;
+            if (line.Length == 0)
+            {
+                continue;
+            }
 
             var meals = 1;
             var multiplier = Multiplier.Match(line);
@@ -35,7 +45,11 @@ public static class ListParser
                 int.TryParse(multiplier.Groups[1].Value, out var count) &&
                 count <= 99)
             {
-                if (count == 0) continue;
+                if (count == 0)
+                {
+                    continue;
+                }
+
                 meals = count;
                 line = line[..multiplier.Index].Trim();
             }
@@ -43,7 +57,10 @@ public static class ListParser
             foreach (var part in line.Split('/'))
             {
                 var name = part.Trim();
-                if (name.Length > 0) result.Add(new ParsedLine(name, meals));
+                if (name.Length > 0)
+                {
+                    result.Add(new ParsedLine(name, meals));
+                }
             }
         }
 

@@ -13,7 +13,11 @@ public static class TextNormalizer
             var c = ch == 'ё' ? 'е' : ch;
             if (char.IsLetterOrDigit(c))
             {
-                if (pendingSpace && sb.Length > 0) sb.Append(' ');
+                if (pendingSpace && sb.Length > 0)
+                {
+                    sb.Append(' ');
+                }
+
                 sb.Append(c);
                 pendingSpace = false;
             }

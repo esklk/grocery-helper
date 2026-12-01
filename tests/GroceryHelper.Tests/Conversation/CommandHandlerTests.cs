@@ -15,11 +15,18 @@ public class CommandHandlerTests : IDisposable
     public CommandHandlerTests()
     {
         var engine = new ConversationEngine(_store, _messenger, new FakeLlm());
-        var commands = new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger));
+        var commands = CreateCommandHandler();
         _bot = new BotController(engine, commands);
     }
 
     public void Dispose() => _store.Dispose();
+
+    private CommandHandler CreateCommandHandler()
+    {
+        var dishes = AdminListPresenters.CreateDishes(_store, _messenger);
+        var products = AdminListPresenters.CreateProducts(_store, _messenger);
+        return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger), dishes, products);
+    }
 
     [Fact]
     public async Task Help_lists_commands()
@@ -249,10 +256,7 @@ public class CommandHandlerTests : IDisposable
         Assert.Contains("Вариант 15", _messenger.Last.ButtonTexts);
         var aliasButton = _messenger.Last.ButtonData.Single(data =>
             data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
-        var restartedCommands = new CommandHandler(
-            _store,
-            _messenger,
-            new BackupRunner(_store, _messenger));
+        var restartedCommands = CreateCommandHandler();
         var restarted = new BotController(new ConversationEngine(_store, _messenger, new FakeLlm()), restartedCommands);
 
         await restarted.OnButtonAsync(Chat, aliasButton, messageId: prompt.MessageId);
@@ -290,10 +294,158 @@ public class CommandHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task Products_with_no_matches_says_so()
+    {
+        await _bot.OnTextAsync(Chat, "/products нету");
+        Assert.Contains("Продуктов не найдено.", _messenger.Last.Html);
+    }
+
+    [Fact]
     public async Task Viewing_a_deleted_dish_is_handled()
     {
         await _bot.OnButtonAsync(Chat, "d:999");
         Assert.Contains("не найдено", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Dishes_list_reaches_results_beyond_30()
+    {
+        var ids = Enumerable.Range(1, 31)
+            .Select(index => _store.SaveDish(null, $"Блюдо {index:00}", Array.Empty<Ingredient>()))
+            .ToList();
+
+        await _bot.OnTextAsync(Chat, "/dishes Блюдо");
+        var firstPage = _messenger.Last;
+        Assert.Contains(" (1/2)", firstPage.Html);
+
+        var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
+        await _bot.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
+
+        var lastPage = _messenger.Last;
+        Assert.Contains(" (2/2)", lastPage.Html);
+        Assert.Equal(11, lastPage.ButtonData.Count(data => data.StartsWith("d:", StringComparison.Ordinal)));
+        Assert.Contains($"d:{ids[30]}", lastPage.ButtonData);
+    }
+
+    [Fact]
+    public async Task Products_list_reaches_results_beyond_30()
+    {
+        var ids = Enumerable.Range(1, 31)
+            .Select(index =>
+            {
+                var productName = $"Продукт {index:00}";
+                _store.SetProductCategory(productName, "Овощи");
+                return _store.ListProducts(productName).Single().Id;
+            })
+            .ToList();
+
+        await _bot.OnTextAsync(Chat, "/products Продукт");
+        var firstPage = _messenger.Last;
+        Assert.Contains(" (1/2)", firstPage.Html);
+
+        var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("pp:", StringComparison.Ordinal));
+        await _bot.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
+
+        var lastPage = _messenger.Last;
+        Assert.Contains(" (2/2)", lastPage.Html);
+        Assert.Equal(11, lastPage.ButtonData.Count(data => data.StartsWith("p:", StringComparison.Ordinal)));
+        Assert.Contains($"p:{ids[30]}", lastPage.ButtonData);
+    }
+
+    [Fact]
+    public async Task Stale_dish_list_page_callback_is_rejected_after_a_new_list_is_opened()
+    {
+        for (var index = 1; index <= 21; index++)
+            _store.SaveDish(null, $"Старое {index:00}", Array.Empty<Ingredient>());
+        await _bot.OnTextAsync(Chat, "/dishes Старое");
+        var oldList = _messenger.Last;
+        var oldNext = oldList.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
+
+        await _bot.OnTextAsync(Chat, "/dishes");
+        await _bot.OnButtonAsync(Chat, oldNext, messageId: oldList.MessageId);
+
+        Assert.Contains("неактуальна", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Stale_product_list_page_callback_is_rejected_after_a_new_list_is_opened()
+    {
+        for (var index = 1; index <= 21; index++)
+            _store.SetProductCategory($"Старый {index:00}", "Овощи");
+        await _bot.OnTextAsync(Chat, "/products Старый");
+        var oldList = _messenger.Last;
+        var oldNext = oldList.ButtonData.Single(data => data.StartsWith("pp:", StringComparison.Ordinal));
+
+        await _bot.OnTextAsync(Chat, "/products");
+        await _bot.OnButtonAsync(Chat, oldNext, messageId: oldList.MessageId);
+
+        Assert.Contains("неактуальна", _messenger.Last.Html);
+    }
+
+    [Fact]
+    public async Task Dish_list_page_navigation_survives_handler_restart()
+    {
+        var ids = Enumerable.Range(1, 21)
+            .Select(index => _store.SaveDish(null, $"Блюдо {index:00}", Array.Empty<Ingredient>()))
+            .ToList();
+        await _bot.OnTextAsync(Chat, "/dishes");
+        var firstPage = _messenger.Last;
+        var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
+        var restartedCommands = CreateCommandHandler();
+        var restarted = new BotController(
+            new ConversationEngine(_store, _messenger, new FakeLlm()),
+            restartedCommands);
+
+        await restarted.OnButtonAsync(Chat, nextPage, messageId: firstPage.MessageId);
+
+        Assert.Contains(" (2/2)", _messenger.Last.Html);
+        Assert.Contains($"d:{ids[20]}", _messenger.Last.ButtonData);
+    }
+
+    [Theory]
+    [InlineData("/dishes")]
+    [InlineData("/products")]
+    public async Task Starting_admin_list_during_planning_preserves_plan_data(string command)
+    {
+        _store.SaveDish(null, "Драники", Array.Empty<Ingredient>());
+        _store.SetProductCategory("Картошка", "Овощи");
+        var active = new Session
+        {
+            Phase = Phase.ConfirmingMatch,
+            Lines = new List<PlannedLine> { new() { Name = "Паэлья", Meals = 3 } },
+            Candidates = new List<long> { 42 },
+            Cursor = 1
+        };
+        SessionStorage.Save(_store, Chat, active);
+        await _bot.OnTextAsync(Chat, command);
+
+        var after = SessionStorage.Load(_store, Chat);
+        Assert.Equal(active.Phase, after.Phase);
+        Assert.Equal(active.Cursor, after.Cursor);
+        Assert.Equal(active.Candidates, after.Candidates);
+        Assert.Equal(active.Lines.Select(line => (line.Name, line.Meals)), after.Lines.Select(line => (line.Name, line.Meals)));
+        Assert.Contains(command == "/dishes" ? "Выберите блюдо" : "Выберите продукт", _messenger.Last.Html);
+    }
+
+    [Theory]
+    [InlineData("/dishes")]
+    [InlineData("/products")]
+    public async Task Starting_admin_list_during_dish_edit_preserves_edit_data(string command)
+    {
+        var dishId = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
+        _store.SetProductCategory("Картошка", "Овощи");
+        var active = new Session
+        {
+            Phase = Phase.EditingDish,
+            EditDishId = dishId
+        };
+        SessionStorage.Save(_store, Chat, active);
+        await _bot.OnTextAsync(Chat, command);
+
+        var after = SessionStorage.Load(_store, Chat);
+        Assert.Equal(active.Phase, after.Phase);
+        Assert.Equal(active.EditDishId, after.EditDishId);
+        Assert.Contains(command == "/dishes" ? "Выберите блюдо" : "Выберите продукт", _messenger.Last.Html);
     }
 
     [Fact]

@@ -7,7 +7,6 @@ namespace GroceryHelper.Conversation;
 public sealed class CommandHandler
 {
     private const int RenameAliasPageSize = 15;
-    private const int ListPageSize = 20;
     private const string HelpText =
         "Пришлите список блюд на неделю, и я соберу список покупок.\n\n" +
         "/dishes [поиск] — блюда: смотреть, править, удалять\n" +
@@ -20,12 +19,21 @@ public sealed class CommandHandler
     private readonly IGroceryStore _store;
     private readonly IMessenger _messenger;
     private readonly BackupRunner _backup;
+    private readonly AdminListPresenter<DishSummary> _dishLists;
+    private readonly AdminListPresenter<ProductInfo> _productLists;
 
-    public CommandHandler(IGroceryStore store, IMessenger messenger, BackupRunner backup)
+    public CommandHandler(
+        IGroceryStore store,
+        IMessenger messenger,
+        BackupRunner backup,
+        AdminListPresenter<DishSummary> dishLists,
+        AdminListPresenter<ProductInfo> productLists)
     {
         _store = store;
         _messenger = messenger;
         _backup = backup;
+        _dishLists = dishLists;
+        _productLists = productLists;
     }
 
     public async Task<bool> TryHandleAsync(long chatId, string text, CancellationToken ct = default)
@@ -33,12 +41,20 @@ public sealed class CommandHandler
         if (!text.StartsWith('/'))
         {
             var session = SessionStorage.Load(_store, chatId);
-            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct)) return false;
+            if (session.Phase is not (Phase.RenamingDish or Phase.ChoosingDishName or Phase.RenamingProduct))
+            {
+                return false;
+            }
 
             if (session.Phase == Phase.RenamingProduct)
+            {
                 await RenameProductFromTextAsync(chatId, session, text, ct);
+            }
             else
+            {
                 await RenameDishFromTextAsync(chatId, session, text, ct);
+            }
+
             return true;
         }
 
@@ -46,7 +62,10 @@ public sealed class CommandHandler
         var command = (space < 0 ? text : text[..space]).ToLowerInvariant();
         var argument = space < 0 ? "" : text[(space + 1)..].Trim();
         var at = command.IndexOf('@');
-        if (at >= 0) command = command[..at];
+        if (at >= 0)
+        {
+            command = command[..at];
+        }
 
         switch (command)
         {
@@ -65,10 +84,10 @@ public sealed class CommandHandler
                 await ShowCategoriesAsync(chatId, ct);
                 break;
             case "/dishes":
-                await ListDishesAsync(chatId, argument, ct);
+                await _dishLists.ShowAsync(chatId, argument, ct);
                 break;
             case "/products":
-                await ListProductsAsync(chatId, argument, ct);
+                await _productLists.ShowAsync(chatId, argument, ct);
                 break;
             case "/backup":
                 await _backup.SendBackupAsync(chatId, ct);
@@ -88,17 +107,21 @@ public sealed class CommandHandler
         int? messageId = null)
     {
         var colon = data.IndexOf(':');
-        if (colon < 0) return false;
+        if (colon < 0)
+        {
+            return false;
+        }
+
         var prefix = data[..colon];
         var argument = data[(colon + 1)..];
 
         switch (prefix)
         {
             case "dp":
-                await ChangeListPageAsync(chatId, argument, "dishes", messageId, ct);
+                await _dishLists.ChangePageAsync(chatId, argument, messageId, ct);
                 return true;
             case "pp":
-                await ChangeListPageAsync(chatId, argument, "products", messageId, ct);
+                await _productLists.ChangePageAsync(chatId, argument, messageId, ct);
                 return true;
             case "d":
                 await ShowDishAsync(chatId, argument, ct, messageId);
@@ -176,9 +199,13 @@ public sealed class CommandHandler
                 $"cu:{item.index}"));
         var keyboard = Buttons.Rows(buttons);
         if (messageId is { } id)
+        {
             await _messenger.EditMessageAsync(chatId, id, body, keyboard, ct);
+        }
         else
+        {
             await Send(chatId, body, keyboard, ct);
+        }
     }
 
     private async Task MoveCategoryUpAsync(
@@ -188,108 +215,14 @@ public sealed class CommandHandler
         CancellationToken ct)
     {
         var order = _store.GetCategoryOrder().ToList();
-        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count) return;
+        if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count)
+        {
+            return;
+        }
 
         (order[index - 1], order[index]) = (order[index], order[index - 1]);
         _store.SetCategoryOrder(order);
         await ShowCategoriesAsync(chatId, ct, messageId);
-    }
-
-    private async Task ListDishesAsync(long chatId, string search, CancellationToken ct)
-    {
-        var dishes = _store.ListDishes(search);
-        if (dishes.Count == 0)
-        {
-            await Send(chatId, "Блюд не найдено.", null, ct);
-            return;
-        }
-
-        await ShowPagedListAsync(chatId, "dishes", search, 0, null, ct);
-    }
-
-    private async Task ShowPagedListAsync(
-        long chatId,
-        string kind,
-        string search,
-        int page,
-        int? messageId,
-        CancellationToken ct)
-    {
-        var session = SessionStorage.Load(_store, chatId);
-        if (messageId is null || session.ListMessageId != messageId)
-        {
-            session.ListToken = Guid.NewGuid().ToString("N")[..8];
-            session.ListKind = kind;
-            session.ListSearch = search;
-            session.ListPage = page;
-        }
-        else
-        {
-            session.ListPage = page;
-        }
-
-        var buttons = new List<Button>();
-        string prompt;
-        int count;
-        if (kind == "dishes")
-        {
-            var items = _store.ListDishes(search);
-            count = items.Count;
-            buttons.AddRange(items.Skip(page * ListPageSize).Take(ListPageSize)
-                .Select(dish => new Button(dish.Name, $"d:{dish.Id}")));
-            prompt = "Выберите блюдо:";
-        }
-        else
-        {
-            var items = _store.ListProducts(search);
-            count = items.Count;
-            buttons.AddRange(items.Skip(page * ListPageSize).Take(ListPageSize)
-                .Select(product => new Button($"{product.Name} — {product.Category}", $"p:{product.Id}")));
-            prompt = "Выберите продукт:";
-        }
-
-        var pageCount = Math.Max(1, (count + ListPageSize - 1) / ListPageSize);
-        if (page > 0) buttons.Add(new Button("⬅️ Предыдущая", $"{(kind == "dishes" ? "dp" : "pp")}:{session.ListToken}:{page - 1}"));
-        if (page + 1 < pageCount) buttons.Add(new Button("Следующая ➡️", $"{(kind == "dishes" ? "dp" : "pp")}:{session.ListToken}:{page + 1}"));
-        var html = $"{prompt} ({page + 1}/{pageCount})";
-        var keyboard = Buttons.Rows(buttons);
-        if (messageId is { } id)
-        {
-            session.ListMessageId = id;
-            SessionStorage.Save(_store, chatId, session);
-            await _messenger.EditMessageAsync(chatId, id, html, keyboard, ct);
-        }
-        else
-        {
-            session.ListMessageId = await Send(chatId, html, keyboard, ct);
-            SessionStorage.Save(_store, chatId, session);
-        }
-    }
-
-    private async Task ChangeListPageAsync(
-        long chatId,
-        string argument,
-        string kind,
-        int? messageId,
-        CancellationToken ct)
-    {
-        var parts = argument.Split(':');
-        var session = SessionStorage.Load(_store, chatId);
-        if (parts.Length != 2 || messageId is null || session.ListMessageId != messageId ||
-            session.ListKind != kind || session.ListToken != parts[0] || !int.TryParse(parts[1], out var page))
-        {
-            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
-            return;
-        }
-
-        var count = kind == "dishes" ? _store.ListDishes(session.ListSearch).Count : _store.ListProducts(session.ListSearch).Count;
-        var pageCount = Math.Max(1, (count + ListPageSize - 1) / ListPageSize);
-        if (page < 0 || page >= pageCount || (page != session.ListPage - 1 && page != session.ListPage + 1))
-        {
-            await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
-            return;
-        }
-        await ShowPagedListAsync(chatId, kind, session.ListSearch ?? "", page, messageId, ct);
     }
 
     private async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
@@ -377,9 +310,14 @@ public sealed class CommandHandler
             .ToList();
 
         if (session.RenameAliasPage > 0)
+        {
             buttons.Add(new Button("⬅️ Предыдущие", $"rp:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage - 1}"));
+        }
+
         if (session.RenameAliasPage + 1 < pageCount)
+        {
             buttons.Add(new Button("Следующие ➡️", $"rp:{dish.Id}:{session.RenameToken}:{session.RenameAliasPage + 1}"));
+        }
 
         var prompt = session.RenameAliases.Count == 0
             ? $"Основное название блюда: <b>{Esc(dish.Name)}</b>.\nВведите новое название или отмените действие (/cancel)."
@@ -496,9 +434,13 @@ public sealed class CommandHandler
 
         var prompt = $"Введите новое название или отмените действие (/cancel).";
         if (session.RenamePromptMessageId is { } promptId)
+        {
             await _messenger.EditMessageAsync(chatId, promptId, prompt, null, ct);
+        }
         else
+        {
             session.RenamePromptMessageId = await Send(chatId, prompt, null, ct);
+        }
 
         session.Phase = Phase.RenamingDish;
         SessionStorage.Save(_store, chatId, session);
@@ -607,16 +549,6 @@ public sealed class CommandHandler
         {
             await Send(chatId, "Блюдо не найдено.", null, ct);
         }
-    }
-
-    private async Task ListProductsAsync(long chatId, string search, CancellationToken ct)
-    {
-        if (_store.ListProducts(search).Count == 0)
-        {
-            await Send(chatId, "Продуктов не найдено.", null, ct);
-            return;
-        }
-        await ShowPagedListAsync(chatId, "products", search, 0, null, ct);
     }
 
     private async Task ShowProductAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)

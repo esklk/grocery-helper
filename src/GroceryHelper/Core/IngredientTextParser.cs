@@ -19,7 +19,10 @@ public static class IngredientTextParser
         foreach (var rawLine in text.Split('\n'))
         {
             var line = Bullet.Replace(rawLine.Trim(), "").Trim();
-            if (line.Length == 0) continue;
+            if (line.Length == 0)
+            {
+                continue;
+            }
 
             var match = WithQuantity.Match(line);
             if (match.Success &&
@@ -47,7 +50,11 @@ public static class IngredientTextParser
     public static string Format(IEnumerable<Ingredient> ingredients)
         => string.Join("\n", ingredients.Select(ingredient =>
         {
-            if (ingredient.Quantity is not { } quantity) return ingredient.Product;
+            if (ingredient.Quantity is not { } quantity)
+            {
+                return ingredient.Product;
+            }
+
             var formattedQuantity = quantity.ToString("0.############################", CultureInfo.InvariantCulture);
             return ingredient.Unit is null
                 ? $"{ingredient.Product} {formattedQuantity}"

@@ -1,5 +1,6 @@
 namespace GroceryHelper.Conversation;
 
-internal sealed record ChecklistPageView(
+public sealed record ChecklistPageView(
     string Text,
-    IReadOnlyList<IReadOnlyList<Button>> Keyboard);
+    IReadOnlyList<IReadOnlyList<Button>> Keyboard,
+    IReadOnlyList<int> ItemIds);

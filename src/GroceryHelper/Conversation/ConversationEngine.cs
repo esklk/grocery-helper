@@ -13,6 +13,7 @@ public sealed class ConversationEngine
     private readonly ILlmClient _llm;
     private readonly ShoppingChecklistService _checklists;
     private readonly ShoppingChecklistRenderer _checklistRenderer = new();
+    private readonly CategoryAssignmentFlow _categoryAssignment;
 
     public ConversationEngine(IGroceryStore store, IMessenger messenger, ILlmClient llm)
     {
@@ -20,6 +21,11 @@ public sealed class ConversationEngine
         _messenger = messenger;
         _llm = llm;
         _checklists = new ShoppingChecklistService(store);
+        _categoryAssignment = new CategoryAssignmentFlow(
+            store,
+            messenger,
+            llm,
+            (chatId, operation, token) => WithTypingAsync(chatId, operation, token));
     }
 
     public async Task OnTextAsync(
@@ -268,7 +274,7 @@ public sealed class ConversationEngine
         var line = planning.Lines[planning.Cursor];
         line.DishId = _store.SaveDish(null, line.Name, ingredients);
         session.ActiveInteraction = InteractionKind.None;
-        planning.PendingProducts = UnknownProducts(ingredients);
+        planning.PendingProducts = _categoryAssignment.CollectUnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
@@ -324,61 +330,6 @@ public sealed class ConversationEngine
     private Task DeleteMessageIfKnownAsync(long chatId, int? messageId, CancellationToken ct)
         => messageId is { } id ? _messenger.DeleteMessageAsync(chatId, id, ct) : Task.CompletedTask;
 
-    private static IReadOnlyList<ProductCategoryAssignment>? NormalizeCategoryAssignments(
-        IReadOnlyList<string> products,
-        IReadOnlyList<string> categories,
-        IReadOnlyList<ProductCategoryAssignment>? suggested)
-    {
-        if (suggested is null || suggested.Count != products.Count)
-        {
-            return null;
-        }
-
-        var productNames = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var product in products)
-        {
-            var key = TextNormalizer.Normalize(product);
-            if (key.Length == 0 || !productNames.TryAdd(key, product))
-            {
-                return null;
-            }
-        }
-
-        var categoryNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (var category in categories)
-            if (category.Length == 0 || !categoryNames.TryAdd(category, category))
-            {
-                return null;
-            }
-
-        var mapped = new Dictionary<string, ProductCategoryAssignment>(StringComparer.Ordinal);
-        foreach (var assignment in suggested)
-        {
-            var productKey = TextNormalizer.Normalize(assignment.Product);
-            var categoryKey = assignment.Category.Trim();
-            if (!productNames.TryGetValue(productKey, out var product) ||
-                mapped.ContainsKey(productKey) ||
-                !categoryNames.TryGetValue(categoryKey, out var category))
-            {
-                return null;
-            }
-
-            mapped.Add(productKey, new ProductCategoryAssignment(product, category));
-        }
-
-        return mapped.Count == productNames.Count
-            ? products.Select(product => mapped[TextNormalizer.Normalize(product)]).ToList()
-            : null;
-    }
-
-    private List<string> UnknownProducts(IEnumerable<Ingredient> ingredients)
-        => ingredients
-            .Select(ingredient => ingredient.Product)
-            .Where(product => _store.GetProductCategory(product) is null)
-            .GroupBy(TextNormalizer.Normalize)
-            .Select(group => group.First())
-            .ToList();
-
     private async Task AfterCategoriesAsync(
         long chatId,
         Session session,
@@ -388,37 +339,17 @@ public sealed class ConversationEngine
         var planning = session.Planning!;
         if (planning.PendingProducts.Count > 0 && tryBatchCategorization)
         {
-            var categories = _store.GetCategoryOrder();
-            var suggested = await _llm.SuggestCategoriesAsync(planning.PendingProducts, categories, ct);
-            var assignments = NormalizeCategoryAssignments(planning.PendingProducts, categories, suggested);
-            if (assignments is not null)
-            {
-                _store.SetProductCategories(assignments);
-                planning.PendingProducts.Clear();
-                var summary = string.Join(
-                    "\n",
-                    assignments.Select(assignment =>
-                        $"{Esc(assignment.Product)} — {Esc(assignment.Category)}"));
-                await Send(
-                    chatId,
-                    $"Новые продукты автоматически распределены по категориям:\n<pre>{summary}</pre>",
-                    null,
-                    ct);
-            }
+            await _categoryAssignment.AssignBatchCategoriesAsync(chatId, planning, ct);
         }
 
         if (planning.PendingProducts.Count > 0)
         {
-            await AskNextCategoryAsync(chatId, session, ct);
+            await _categoryAssignment.PromptNextCategoryAsync(chatId, session, ct);
             await UpdatePlanStatusAsync(chatId, session, false, ct);
             return;
         }
 
-        if (session.CategorySelection?.PromptMessageId is { } messageId)
-        {
-            await _messenger.DeleteMessageAsync(chatId, messageId, ct);
-            session.CategorySelection = null;
-        }
+        await _categoryAssignment.ClearPromptAsync(chatId, session, ct);
 
         if (planning.Lines.Count == 0)
         {
@@ -457,60 +388,19 @@ public sealed class ConversationEngine
         session.ActiveInteraction = InteractionKind.None;
         session.DishEdit = null;
         session.Planning ??= new PlanningState();
-        session.Planning.PendingProducts = UnknownProducts(ingredients);
+        session.Planning.PendingProducts = _categoryAssignment.CollectUnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
     }
 
-    private async Task AskNextCategoryAsync(long chatId, Session session, CancellationToken ct)
-    {
-        var planning = session.Planning!;
-        var product = planning.PendingProducts[0];
-        var order = _store.GetCategoryOrder();
-        var suggested = await WithTypingAsync(
-            chatId,
-            token => _llm.SuggestCategoryAsync(product, order, token),
-            ct);
-
-        session.ActiveInteraction = InteractionKind.AwaitingCategory;
-        session.CategorySelection ??= new CategorySelectionState { Product = product };
-        session.CategorySelection.Product = product;
-        SessionStorage.Save(_store, chatId, session);
-
-        var buttons = order
-            .Select((name, index) => (name, index))
-            .OrderBy(category => category.name == suggested ? 0 : 1)
-            .Select(category => new Button(
-                category.name == suggested ? $"⭐ {category.name}" : category.name,
-                $"c:{category.index}"));
-
-        var text = $"В какой категории продукт <b>{Esc(product)}</b>?";
-        var keyboard = Buttons.Rows(buttons, 2);
-        if (session.CategorySelection.PromptMessageId is { } messageId)
-        {
-            await _messenger.EditMessageAsync(chatId, messageId, text, keyboard, ct);
-        }
-        else
-        {
-            session.CategorySelection.PromptMessageId = await Send(chatId, text, keyboard, ct);
-            SessionStorage.Save(_store, chatId, session);
-        }
-    }
-
     private async Task HandleCategoryAsync(long chatId, Session session, string arg, CancellationToken ct)
     {
-        var order = _store.GetCategoryOrder();
-        if (!int.TryParse(arg, out var index) || index < 0 || index >= order.Count)
+        if (!_categoryAssignment.TryApplyCategory(session, arg))
         {
             await Send(chatId, "Эта кнопка уже неактуальна.", null, ct);
             return;
         }
 
-        var category = order[index];
-        var planning = session.Planning!;
-        _store.SetProductCategory(planning.PendingProducts[0], category);
-        planning.PendingProducts.RemoveAt(0);
-        session.ActiveInteraction = InteractionKind.None;
         await AfterCategoriesAsync(chatId, session, ct);
     }
 

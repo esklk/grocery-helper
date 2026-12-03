@@ -229,7 +229,7 @@ public sealed class ConversationEngine
         var line = planning.Lines[planning.Cursor];
         if (arg == "new")
         {
-            await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+            await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
             await BeginNewDishAsync(chatId, session, line, ct);
             return;
         }
@@ -240,7 +240,7 @@ public sealed class ConversationEngine
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         _dishes.AddSynonym(id, line.Name);
         line.DishId = id;
         session.ActiveInteraction = InteractionKind.None;
@@ -294,7 +294,7 @@ public sealed class ConversationEngine
         session.ActiveInteraction = InteractionKind.None;
         planning.PendingProducts = _categoryAssignment.CollectUnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
     }
 
     private async Task HandleSkipAsync(
@@ -303,7 +303,7 @@ public sealed class ConversationEngine
         int? messageId,
         CancellationToken ct)
     {
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         var planning = session.Planning!;
         planning.Lines.RemoveAt(planning.Cursor);
         planning.SkippedCount++;
@@ -344,9 +344,6 @@ public sealed class ConversationEngine
         planning.PlanStatusText = status;
         SessionStorage.Save(_sessions, chatId, session);
     }
-
-    private Task DeleteMessageIfKnownAsync(long chatId, int? messageId, CancellationToken ct)
-        => messageId is { } id ? _messenger.DeleteMessageAsync(chatId, id, ct) : Task.CompletedTask;
 
     private async Task AfterCategoriesAsync(
         long chatId,
@@ -408,7 +405,7 @@ public sealed class ConversationEngine
         session.Planning ??= new PlanningState();
         session.Planning.PendingProducts = _categoryAssignment.CollectUnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
     }
 
     private async Task HandleCategoryAsync(long chatId, Session session, string arg, CancellationToken ct)

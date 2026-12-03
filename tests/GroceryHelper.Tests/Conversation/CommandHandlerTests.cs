@@ -614,6 +614,10 @@ public class CommandHandlerTests : IDisposable
 
         await _bot.OnButtonAsync(Chat, $"pn:{product.Id}", messageId: details.MessageId);
         var renamePrompt = _messenger.Last;
+        await _bot.OnTextAsync(Chat, " \t ");
+        Assert.Contains("Название не может быть пустым", _messenger.Last.Html);
+        Assert.Equal("Картошка", _store.GetProduct(product.Id)!.Name);
+
         await _bot.OnTextAsync(Chat, "Картофель");
 
         Assert.Equal("Картофель", _store.GetProduct(product.Id)!.Name);

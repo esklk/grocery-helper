@@ -22,17 +22,16 @@ public sealed class CommandRouter
     public async Task<bool> TryHandleTextAsync(
         long chatId,
         string text,
-        CancellationToken ct = default,
-        int? messageId = null)
+        CancellationToken ct = default)
     {
         if (!text.StartsWith('/'))
         {
-            if (await _dishAdmin.TryHandleTextAsync(chatId, text, ct, messageId))
+            if (await _dishAdmin.TryHandleTextAsync(chatId, text, ct))
             {
                 return true;
             }
 
-            if (await _productAdmin.TryHandleTextAsync(chatId, text, ct, messageId))
+            if (await _productAdmin.TryHandleTextAsync(chatId, text, ct))
             {
                 return true;
             }

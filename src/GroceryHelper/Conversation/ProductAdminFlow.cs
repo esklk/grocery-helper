@@ -63,8 +63,7 @@ public sealed class ProductAdminFlow
     public async Task<bool> TryHandleTextAsync(
         long chatId,
         string text,
-        CancellationToken ct = default,
-        int? messageId = null)
+        CancellationToken ct = default)
     {
         var session = SessionStorage.Load(_sessions, chatId);
         if (session.ActiveInteraction != InteractionKind.RenamingProduct)
@@ -128,7 +127,7 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         var keyboard = Buttons.Rows(new[]
         {
             new Button("✏️ Категория", $"pc:{id}"),
@@ -161,7 +160,7 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         session.ActiveInteraction = InteractionKind.ChoosingProductCategory;
         session.CategorySelection = new CategorySelectionState { Product = product.Name };
         session.AdminList = null;
@@ -203,7 +202,7 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         session.ActiveInteraction = InteractionKind.RenamingProduct;
         session.ProductRename = new ProductRenameState { ProductId = id };
         session.AdminList = null;
@@ -229,8 +228,7 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        var name = text.Trim();
-        if (TextNormalizer.Normalize(name).Length == 0)
+        if (!RenameInputValidator.TryGetName(text, out var name))
         {
             await _messenger.SendAsync(chatId, "Название не может быть пустым. Введите название ещё раз.", null, ct);
             return;
@@ -242,7 +240,11 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, session.ProductRename?.PromptMessageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(
+            _messenger,
+            chatId,
+            session.ProductRename?.PromptMessageId,
+            ct);
         SessionStorage.Clear(_sessions, chatId);
         await _messenger.SendAsync(chatId, ProductInformation(_products.GetProduct(product.Id)!, true), null, ct);
     }
@@ -256,7 +258,7 @@ public sealed class ProductAdminFlow
             return;
         }
 
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         await _messenger.SendAsync(
             chatId,
             $"Удалить продукт <b>{Esc(product.Name)}</b>? Это нельзя отменить.",
@@ -274,7 +276,7 @@ public sealed class ProductAdminFlow
         }
 
         _products.DeleteProduct(product.Id);
-        await DeleteMessageIfKnownAsync(chatId, messageId, ct);
+        await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
         await _messenger.SendAsync(chatId, $"Продукт <b>{Esc(product.Name)}</b> удалён.", null, ct);
     }
 
@@ -290,10 +292,11 @@ public sealed class ProductAdminFlow
         var product = session.CategorySelection!.Product!;
         var category = order[index];
         _products.SetProductCategory(product, category);
-        if (session.CategorySelection?.PromptMessageId is { } messageId)
-        {
-            await _messenger.DeleteMessageAsync(chatId, messageId, ct);
-        }
+        await MessageLifecycle.DeleteIfKnownAsync(
+            _messenger,
+            chatId,
+            session.CategorySelection?.PromptMessageId,
+            ct);
 
         SessionStorage.Clear(_sessions, chatId);
         await _messenger.SendAsync(
@@ -312,9 +315,6 @@ public sealed class ProductAdminFlow
         var confirmation = renamed ? "Продукт переименован.\n" : "";
         return $"{confirmation}<b>{Esc(product.Name)}</b>\nКатегория: {Esc(product.Category)}\nПродукт {dishList}";
     }
-
-    private Task DeleteMessageIfKnownAsync(long chatId, int? messageId, CancellationToken ct)
-        => messageId is { } id ? _messenger.DeleteMessageAsync(chatId, id, ct) : Task.CompletedTask;
 
     private static string Esc(string value) => WebUtility.HtmlEncode(value);
 }

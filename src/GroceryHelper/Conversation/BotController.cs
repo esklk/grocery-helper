@@ -17,7 +17,7 @@ public sealed class BotController
         CancellationToken ct = default,
         int? messageId = null)
     {
-        if (await _commands.TryHandleTextAsync(chatId, text, ct, messageId))
+        if (await _commands.TryHandleTextAsync(chatId, text, ct))
         {
             return;
         }

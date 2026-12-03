@@ -14,15 +14,18 @@ public sealed class CommandHandler
         "/backup — прислать копию базы\n" +
         "/cancel — прервать текущий диалог";
 
-    private readonly IGroceryStore _store;
+    private readonly ISessionStore _sessions;
+    private readonly ISettingsStore _settings;
     private readonly IMessenger _messenger;
     private readonly BackupRunner _backup;
     public CommandHandler(
-        IGroceryStore store,
+        ISessionStore sessions,
+        ISettingsStore settings,
         IMessenger messenger,
         BackupRunner backup)
     {
-        _store = store;
+        _sessions = sessions;
+        _settings = settings;
         _messenger = messenger;
         _backup = backup;
     }
@@ -32,7 +35,7 @@ public sealed class CommandHandler
 
     public async Task HandleCancelAsync(long chatId, CancellationToken ct = default)
     {
-        SessionStorage.Clear(_store, chatId);
+        SessionStorage.Clear(_sessions, chatId);
         await Send(chatId, "Отменено.", null, ct);
     }
 
@@ -46,7 +49,7 @@ public sealed class CommandHandler
     {
         if (argument.Length == 0)
         {
-            await Send(chatId, $"Порций на приём: {_store.GetPortions()}. Изменить: /portions 3", null, ct);
+            await Send(chatId, $"Порций на приём: {_settings.GetPortions()}. Изменить: /portions 3", null, ct);
             return;
         }
 
@@ -56,7 +59,7 @@ public sealed class CommandHandler
             return;
         }
 
-        _store.SetPortions(portions);
+        _settings.SetPortions(portions);
         await Send(chatId, $"Порций на приём: {portions}.", null, ct);
     }
 

@@ -29,7 +29,16 @@ if (!string.IsNullOrEmpty(directory))
     Directory.CreateDirectory(directory);
 }
 
-builder.Services.AddSingleton<IGroceryStore>(_ => new SqliteGroceryStore(dbPath));
+builder.Services.AddSingleton<SqliteGroceryStore>(_ => new SqliteGroceryStore(dbPath));
+builder.Services.AddSingleton<IDishRepository>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<IProductRepository>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<ICategoryRepository>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<ISettingsStore>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<ISessionStore>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<IChecklistStore>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<IAuthorizationStore>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<IUpdateReceiptStore>(services => services.GetRequiredService<SqliteGroceryStore>());
+builder.Services.AddSingleton<IDatabaseBackup>(services => services.GetRequiredService<SqliteGroceryStore>());
 builder.Services.AddSingleton(telegram);
 builder.Services.AddSingleton<ITelegramBotClient>(_ => new TelegramBotClient(telegram.Token));
 builder.Services.AddSingleton<IMessenger, TelegramMessenger>();
@@ -51,21 +60,26 @@ builder.Services.AddSingleton<ConversationEngine>();
 builder.Services.AddSingleton<BackupRunner>();
 builder.Services.AddSingleton<AdminListPresenter<DishSummary>>(services =>
     AdminListPresenters.CreateDishes(
-        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IDishRepository>(),
+        services.GetRequiredService<ISessionStore>(),
         services.GetRequiredService<IMessenger>()));
 builder.Services.AddSingleton<AdminListPresenter<ProductInfo>>(services =>
     AdminListPresenters.CreateProducts(
-        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IProductRepository>(),
+        services.GetRequiredService<ISessionStore>(),
         services.GetRequiredService<IMessenger>()));
 builder.Services.AddSingleton<CategoryOrderFlow>();
 builder.Services.AddSingleton<DishAdminFlow>(services =>
     new DishAdminFlow(
-        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IDishRepository>(),
+        services.GetRequiredService<ISessionStore>(),
         services.GetRequiredService<IMessenger>(),
         services.GetRequiredService<AdminListPresenter<DishSummary>>()));
 builder.Services.AddSingleton<ProductAdminFlow>(services =>
     new ProductAdminFlow(
-        services.GetRequiredService<IGroceryStore>(),
+        services.GetRequiredService<IProductRepository>(),
+        services.GetRequiredService<ICategoryRepository>(),
+        services.GetRequiredService<ISessionStore>(),
         services.GetRequiredService<IMessenger>(),
         services.GetRequiredService<AdminListPresenter<ProductInfo>>()));
 builder.Services.AddSingleton<CommandHandler>();

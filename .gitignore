@@ -1,7 +1,8 @@
 bin/
 obj/
 *.db
-data/
+/data/
+/src/GroceryHelper/Data/*.bak-v2
 appsettings.Development.json
 .vs/
 .idea/

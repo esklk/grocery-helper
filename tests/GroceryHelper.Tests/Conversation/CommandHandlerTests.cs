@@ -17,7 +17,7 @@ public class CommandHandlerTests : IDisposable
 
     public CommandHandlerTests()
     {
-        var engine = new ConversationEngine(_store, _messenger, _llm);
+        var engine = CreateEngine();
         var commands = CreateCommandHandler();
         _bot = new BotController(engine, CreateCommandRouter(commands));
     }
@@ -26,39 +26,48 @@ public class CommandHandlerTests : IDisposable
 
     private CommandHandler CreateCommandHandler()
     {
-        return new CommandHandler(_store, _messenger, new BackupRunner(_store, _messenger));
+        return new CommandHandler(_store, _store, _messenger, new BackupRunner(_store, _messenger));
     }
 
     private CommandRouter CreateCommandRouter(CommandHandler handler)
         => new(
             handler,
-            new CategoryOrderFlow(_store, _messenger),
+            new CategoryOrderFlow(_store, _store, _messenger),
             new DishAdminFlow(
                 _store,
-                _messenger,
-                AdminListPresenters.CreateDishes(_store, _messenger)),
-            new ProductAdminFlow(
                 _store,
                 _messenger,
-                AdminListPresenters.CreateProducts(_store, _messenger)));
+                AdminListPresenters.CreateDishes(_store, _store, _messenger)),
+            new ProductAdminFlow(
+                _store,
+                _store,
+                _store,
+                _messenger,
+                AdminListPresenters.CreateProducts(_store, _store, _messenger)));
+
+    private ConversationEngine CreateEngine()
+        => new(_store, _store, _store, _store, _store, _store, _messenger, _llm);
 
     [Fact]
     public void Bot_controller_can_be_resolved_from_dependency_injection()
     {
-        var engine = new ConversationEngine(_store, _messenger, _llm);
+        var engine = CreateEngine();
         var commands = CreateCommandHandler();
         using var services = new ServiceCollection()
             .AddSingleton(engine)
             .AddSingleton(commands)
-            .AddSingleton(new CategoryOrderFlow(_store, _messenger))
+            .AddSingleton(new CategoryOrderFlow(_store, _store, _messenger))
             .AddSingleton(new DishAdminFlow(
                 _store,
-                _messenger,
-                AdminListPresenters.CreateDishes(_store, _messenger)))
-            .AddSingleton(new ProductAdminFlow(
                 _store,
                 _messenger,
-                AdminListPresenters.CreateProducts(_store, _messenger)))
+                AdminListPresenters.CreateDishes(_store, _store, _messenger)))
+            .AddSingleton(new ProductAdminFlow(
+                _store,
+                _store,
+                _store,
+                _messenger,
+                AdminListPresenters.CreateProducts(_store, _store, _messenger)))
             .AddSingleton<CommandRouter>()
             .AddSingleton<BotController>()
             .BuildServiceProvider();
@@ -213,7 +222,7 @@ public class CommandHandlerTests : IDisposable
         Assert.Contains("В какой категории продукт", _messenger.Last.Html);
 
         var categoryPrompt = _messenger.Last;
-        var restartedEngine = new ConversationEngine(_store, _messenger, _llm);
+        var restartedEngine = CreateEngine();
         var restarted = new BotController(
             restartedEngine,
             CreateCommandRouter(CreateCommandHandler()));
@@ -363,7 +372,8 @@ public class CommandHandlerTests : IDisposable
         var aliasButton = _messenger.Last.ButtonData.Single(data =>
             data.StartsWith($"ra:{id}:", StringComparison.Ordinal));
         var restartedCommands = CreateCommandHandler();
-        var restartedEngine = new ConversationEngine(_store, _messenger, new FakeLlm());
+        var restartedEngine = new ConversationEngine(
+            _store, _store, _store, _store, _store, _store, _messenger, new FakeLlm());
         var restarted = new BotController(
             restartedEngine,
             CreateCommandRouter(restartedCommands));
@@ -501,7 +511,8 @@ public class CommandHandlerTests : IDisposable
         var firstPage = _messenger.Last;
         var nextPage = firstPage.ButtonData.Single(data => data.StartsWith("dp:", StringComparison.Ordinal));
         var restartedCommands = CreateCommandHandler();
-        var restartedEngine = new ConversationEngine(_store, _messenger, new FakeLlm());
+        var restartedEngine = new ConversationEngine(
+            _store, _store, _store, _store, _store, _store, _messenger, new FakeLlm());
         var restarted = new BotController(
             restartedEngine,
             CreateCommandRouter(restartedCommands));

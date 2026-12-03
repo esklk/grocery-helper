@@ -11,7 +11,8 @@ namespace GroceryHelper.Telegram;
 public sealed class BotService : BackgroundService
 {
     private readonly ITelegramBotClient _bot;
-    private readonly IGroceryStore _store;
+    private readonly IUpdateReceiptStore _updateReceipts;
+    private readonly IAuthorizationStore _authorization;
     private readonly BotController _controller;
     private readonly IMessenger _messenger;
     private readonly PinEnrollmentHandler _enrollment;
@@ -20,7 +21,8 @@ public sealed class BotService : BackgroundService
 
     public BotService(
         ITelegramBotClient bot,
-        IGroceryStore store,
+        IUpdateReceiptStore updateReceipts,
+        IAuthorizationStore authorization,
         BotController controller,
         IMessenger messenger,
         PinEnrollmentHandler enrollment,
@@ -28,7 +30,8 @@ public sealed class BotService : BackgroundService
         ILogger<BotService> log)
     {
         _bot = bot;
-        _store = store;
+        _updateReceipts = updateReceipts;
+        _authorization = authorization;
         _controller = controller;
         _messenger = messenger;
         _enrollment = enrollment;
@@ -108,14 +111,14 @@ public sealed class BotService : BackgroundService
             return;
         }
 
-        if (!_store.TryMarkUpdateProcessed(update.Id))
+        if (!_updateReceipts.TryMarkUpdateProcessed(update.Id))
         {
             return;
         }
 
         try
         {
-            if (userId is not { } id || !_store.IsUserAuthorized(id))
+            if (userId is not { } id || !_authorization.IsUserAuthorized(id))
             {
                 if (text is not null && userId is { } unregisteredId)
                 {

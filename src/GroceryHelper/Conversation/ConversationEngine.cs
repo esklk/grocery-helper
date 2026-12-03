@@ -8,21 +8,39 @@ namespace GroceryHelper.Conversation;
 
 public sealed class ConversationEngine
 {
-    private readonly IGroceryStore _store;
+    private readonly IDishRepository _dishes;
+    private readonly IProductRepository _products;
+    private readonly ICategoryRepository _categories;
+    private readonly ISettingsStore _settings;
+    private readonly ISessionStore _sessions;
     private readonly IMessenger _messenger;
     private readonly ILlmClient _llm;
     private readonly ShoppingChecklistService _checklists;
     private readonly ShoppingChecklistRenderer _checklistRenderer = new();
     private readonly CategoryAssignmentFlow _categoryAssignment;
 
-    public ConversationEngine(IGroceryStore store, IMessenger messenger, ILlmClient llm)
+    public ConversationEngine(
+        IDishRepository dishes,
+        IProductRepository products,
+        ICategoryRepository categories,
+        ISettingsStore settings,
+        ISessionStore sessions,
+        IChecklistStore checklistStore,
+        IMessenger messenger,
+        ILlmClient llm)
     {
-        _store = store;
+        _dishes = dishes;
+        _products = products;
+        _categories = categories;
+        _settings = settings;
+        _sessions = sessions;
         _messenger = messenger;
         _llm = llm;
-        _checklists = new ShoppingChecklistService(store);
+        _checklists = new ShoppingChecklistService(checklistStore);
         _categoryAssignment = new CategoryAssignmentFlow(
-            store,
+            products,
+            categories,
+            sessions,
             messenger,
             llm,
             (chatId, operation, token) => WithTypingAsync(chatId, operation, token));
@@ -34,7 +52,7 @@ public sealed class ConversationEngine
         CancellationToken ct = default,
         int? messageId = null)
     {
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
         switch (session.ActiveInteraction)
         {
             case InteractionKind.None:
@@ -81,7 +99,7 @@ public sealed class ConversationEngine
             return;
         }
 
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
 
         if (data.StartsWith("m:", StringComparison.Ordinal) && session.ActiveInteraction == InteractionKind.ConfirmingMatch)
         {
@@ -116,7 +134,7 @@ public sealed class ConversationEngine
         }
 
         _checklists.Clear(chatId);
-        var names = _store.GetDishNames();
+        var names = _dishes.GetDishNames();
         var known = parsed.Count(line => DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
         var session = new Session
         {
@@ -146,7 +164,7 @@ public sealed class ConversationEngine
             var line = planning.Lines[planning.Cursor];
             if (line.DishId is null)
             {
-                var match = DishMatcher.Match(line.Name, _store.GetDishNames());
+                var match = DishMatcher.Match(line.Name, _dishes.GetDishNames());
                 if (match.Kind == MatchKind.Exact)
                 {
                     line.DishId = match.Candidates[0].DishId;
@@ -180,12 +198,12 @@ public sealed class ConversationEngine
     {
         session.ActiveInteraction = InteractionKind.ConfirmingMatch;
         session.Planning!.Candidates = match.Candidates.Select(candidate => candidate.DishId).ToList();
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
 
         var buttons = new List<Button>();
         foreach (var candidate in match.Candidates)
         {
-            var dish = _store.GetDish(candidate.DishId);
+            var dish = _dishes.GetDish(candidate.DishId);
             if (dish is not null)
             {
                 buttons.Add(new Button(dish.Name, $"m:{candidate.DishId}"));
@@ -223,7 +241,7 @@ public sealed class ConversationEngine
         }
 
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        _store.AddSynonym(id, line.Name);
+        _dishes.AddSynonym(id, line.Name);
         line.DishId = id;
         session.ActiveInteraction = InteractionKind.None;
         planning.Candidates.Clear();
@@ -234,7 +252,7 @@ public sealed class ConversationEngine
     {
         session.ActiveInteraction = InteractionKind.AwaitingIngredients;
         session.Planning!.Candidates.Clear();
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
 
         var draft = await WithTypingAsync(
             chatId,
@@ -272,7 +290,7 @@ public sealed class ConversationEngine
 
         var planning = session.Planning!;
         var line = planning.Lines[planning.Cursor];
-        line.DishId = _store.SaveDish(null, line.Name, ingredients);
+        line.DishId = _dishes.SaveDish(null, line.Name, ingredients);
         session.ActiveInteraction = InteractionKind.None;
         planning.PendingProducts = _categoryAssignment.CollectUnknownProducts(ingredients);
         await AfterCategoriesAsync(chatId, session, ct, tryBatchCategorization: true);
@@ -305,7 +323,7 @@ public sealed class ConversationEngine
             return;
         }
 
-        var names = _store.GetDishNames();
+        var names = _dishes.GetDishNames();
         var recognized = planning.Lines.Count(line =>
             line.DishId is not null ||
             DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
@@ -324,7 +342,7 @@ public sealed class ConversationEngine
 
         await _messenger.EditMessageAsync(chatId, messageId, status, null, ct);
         planning.PlanStatusText = status;
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
     }
 
     private Task DeleteMessageIfKnownAsync(long chatId, int? messageId, CancellationToken ct)
@@ -353,7 +371,7 @@ public sealed class ConversationEngine
 
         if (planning.Lines.Count == 0)
         {
-            SessionStorage.Clear(_store, chatId);
+            SessionStorage.Clear(_sessions, chatId);
             await Send(chatId, "Сохранено.", null, ct);
         }
         else
@@ -376,15 +394,15 @@ public sealed class ConversationEngine
             return;
         }
 
-        var dish = session.DishEdit is { } edit ? _store.GetDish(edit.DishId) : null;
+        var dish = session.DishEdit is { } edit ? _dishes.GetDish(edit.DishId) : null;
         if (dish is null)
         {
-            SessionStorage.Clear(_store, chatId);
+            SessionStorage.Clear(_sessions, chatId);
             await Send(chatId, "Блюдо не найдено.", null, ct);
             return;
         }
 
-        _store.SaveDish(dish.Id, dish.Name, ingredients);
+        _dishes.SaveDish(dish.Id, dish.Name, ingredients);
         session.ActiveInteraction = InteractionKind.None;
         session.DishEdit = null;
         session.Planning ??= new PlanningState();
@@ -411,18 +429,18 @@ public sealed class ConversationEngine
         var plan = new List<PlannedDish>();
         foreach (var line in session.Planning!.Lines)
         {
-            if (line.DishId is { } id && _store.GetDish(id) is { } dish)
+            if (line.DishId is { } id && _dishes.GetDish(id) is { } dish)
             {
                 plan.Add(new PlannedDish(dish, line.Meals));
             }
         }
 
-        SessionStorage.Clear(_store, chatId);
+        SessionStorage.Clear(_sessions, chatId);
         var shoppingList = ShoppingListBuilder.Build(
             plan,
-            _store.GetPortions(),
-            _store.GetCategoryOrder(),
-            _store.GetProductCategory);
+            _settings.GetPortions(),
+            _categories.GetCategoryOrder(),
+            _products.GetProductCategory);
         var items = ShoppingListFormatter.FormatItems(shoppingList);
         if (items.Count == 0)
         {

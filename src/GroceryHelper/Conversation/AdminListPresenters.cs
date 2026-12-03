@@ -6,7 +6,8 @@ namespace GroceryHelper.Conversation;
 public static class AdminListPresenters
 {
     public static AdminListPresenter<DishSummary> CreateDishes(
-        IGroceryStore store,
+        IDishRepository dishes,
+        ISessionStore sessions,
         IMessenger messenger)
     {
         var definition = new AdminListDefinition<DishSummary>(
@@ -16,16 +17,17 @@ public static class AdminListPresenters
             "dp",
             "d");
         return new AdminListPresenter<DishSummary>(
-            store,
+            sessions,
             messenger,
             definition,
-            store.ListDishes,
+            dishes.ListDishes,
             dish => dish.Id,
             dish => dish.Name);
     }
 
     public static AdminListPresenter<ProductInfo> CreateProducts(
-        IGroceryStore store,
+        IProductRepository products,
+        ISessionStore sessions,
         IMessenger messenger)
     {
         var definition = new AdminListDefinition<ProductInfo>(
@@ -35,10 +37,10 @@ public static class AdminListPresenters
             "pp",
             "p");
         return new AdminListPresenter<ProductInfo>(
-            store,
+            sessions,
             messenger,
             definition,
-            store.ListProducts,
+            products.ListProducts,
             product => product.Id,
             product => $"{product.Name} — {product.Category}");
     }

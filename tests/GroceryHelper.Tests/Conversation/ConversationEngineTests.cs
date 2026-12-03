@@ -14,7 +14,10 @@ public class ConversationEngineTests : IDisposable
     private readonly FakeLlm _llm = new();
     private readonly ConversationEngine _engine;
 
-    public ConversationEngineTests() => _engine = new ConversationEngine(_store, _messenger, _llm);
+    public ConversationEngineTests() => _engine = CreateEngine(_llm);
+
+    private ConversationEngine CreateEngine(FakeLlm llm)
+        => new(_store, _store, _store, _store, _store, _store, _messenger, llm);
 
     public void Dispose() => _store.Dispose();
 
@@ -359,7 +362,7 @@ public class ConversationEngineTests : IDisposable
     public async Task Session_survives_a_new_engine_instance()
     {
         await _engine.OnTextAsync(Chat, "Драники");
-        var restarted = new ConversationEngine(_store, _messenger, _llm);
+        var restarted = CreateEngine(_llm);
 
         await restarted.OnTextAsync(Chat, "Картошка 2");
         await restarted.OnButtonAsync(Chat, "c:1");
@@ -405,7 +408,7 @@ public class ConversationEngineTests : IDisposable
             ProductButtonTexts(afterCheck));
         Assert.Contains("⏫ Скрыть отмеченные ⏫", afterCheck.ButtonTexts);
 
-        var restarted = new ConversationEngine(_store, _messenger, _llm);
+        var restarted = CreateEngine(_llm);
         var checkedData = ProductButtonData(afterCheck).Last();
         await restarted.OnButtonAsync(Chat, checkedData, afterCheck.MessageId);
 
@@ -504,7 +507,7 @@ public class ConversationEngineTests : IDisposable
         await _engine.OnButtonAsync(Chat, itemData, page.MessageId);
         Assert.Contains("уже неактуален", _messenger.Last.Html);
 
-        var restarted = new ConversationEngine(_store, _messenger, _llm);
+        var restarted = CreateEngine(_llm);
         var showData = page.ButtonData.Single(data => data.StartsWith("cv:", StringComparison.Ordinal));
         await restarted.OnButtonAsync(Chat, showData, page.MessageId);
 

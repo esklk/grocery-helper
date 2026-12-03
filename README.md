@@ -1,50 +1,53 @@
 # grocery-helper
 
-Telegram-бот: пришлите список блюд на неделю и получите список покупок,
-отсортированный по порядку обхода магазина. Дизайн: `docs/superpowers/specs/`.
+A Telegram bot that turns a weekly list of dishes into a shopping list sorted
+in the order you would walk through a store. Design: `docs/superpowers/specs/`.
 
-## Настройка
+## Setup
 
-1. Создайте бота у `@BotFather` и получите токен.
-2. Задайте общий PIN через `Telegram__EnrollmentPin` и передайте его пользователям безопасным
-   способом. Не отправляйте PIN в групповой чат.
-3. Новый пользователь подключается в личном чате: отправляет `/start`, затем вводит общий PIN.
-   После успешного ввода бот сохраняет его Telegram ID в SQLite. Три неверные попытки приводят
-   к постоянной блокировке этого ID; для разблокировки владелец должен удалить запись блокировки
-   из таблицы `pin_enrollments` в SQLite.
-4. Для работы бота в группе отключите режим приватности у BotFather (`/setprivacy` → Disable),
-   иначе бот не увидит обычные сообщения.
-5. Недельная копия базы отправляется подключённым пользователям в личные сообщения. Каждый из
-   них должен хотя бы один раз открыть личный чат с ботом и отправить `/start`.
+1. Create a bot with `@BotFather` and obtain its token.
+2. Set a shared PIN with `Telegram__EnrollmentPin` and share it with users
+   securely. Do not send the PIN in a group chat.
+3. A new user enrolls in a private chat by sending `/start` and then entering
+   the shared PIN. After successful enrollment, the bot stores the user's
+   Telegram ID in SQLite. Three failed attempts permanently block that ID.
+   To unblock it, an owner must delete the block record from the
+   `pin_enrollments` table in SQLite.
+4. To use the bot in a group, disable privacy mode with BotFather
+   (`/setprivacy` → Disable); otherwise, the bot will not see regular messages.
+5. A weekly database backup is sent to enrolled users in private messages.
+   Each user must open a private chat with the bot and send `/start` at least
+   once.
 
-## Переменные окружения
+## Environment variables
 
-| Переменная | Назначение |
+| Variable | Purpose |
 |---|---|
-| `Telegram__Token` | Токен бота (обязательно) |
-| `Telegram__EnrollmentPin` | Общий PIN для самостоятельного подключения в личном чате (обязательно) |
-| `Database__Path` | Путь к файлу SQLite (в Docker по умолчанию `/data/grocery.db`) |
-| `Llm__Url` | Полный URL chat-completions; пустое значение отключает LLM |
-| `Llm__ApiKey` | Ключ API (в Azure передаётся через Container Apps Key Vault secret reference) |
-| `Llm__Model` | Имя модели (для Azure OpenAI можно оставить пустым) |
-| `Llm__ApiKeyHeader` | `Authorization` (Bearer) или `api-key` (Azure OpenAI) |
+| `Telegram__Token` | Bot token (required) |
+| `Telegram__EnrollmentPin` | Shared PIN for self-service enrollment in a private chat (required) |
+| `Database__Path` | Path to the SQLite file (defaults to `/data/grocery.db` in Docker) |
+| `Llm__Url` | Full chat-completions URL; an empty value disables the LLM |
+| `Llm__ApiKey` | API key (in Azure, supplied through a Container Apps Key Vault secret reference) |
+| `Llm__Model` | Model name (can be left empty for Azure OpenAI) |
+| `Llm__ApiKeyHeader` | `Authorization` (Bearer) or `api-key` (Azure OpenAI) |
 
-LLM необязательна: без неё бот работает, но для новых блюд не будет черновика-подсказки.
-Не добавляйте токен или ключ LLM в исходный код или конфигурационные файлы, попадающие в Git.
+The LLM is optional: the bot works without it, but will not suggest draft
+ingredients for new dishes. Do not put the bot token or LLM API key in source
+code or configuration files committed to Git.
 
-## Запуск локально
+## Run locally
 
 ```bash
-export Telegram__Token='ваш-токен'
-export Telegram__EnrollmentPin='ваш-общий-pin'
-dotnet run --project src/GroceryHelper
+export Telegram__Token='your-token'
+export Telegram__EnrollmentPin='your-shared-pin'
+dotnet run --project src/GroceryHelper.Telegram/GroceryHelper.Telegram.csproj
 ```
 
-Для одноразового запуска переменные можно задать перед командой:
+For a one-off run, set the variables before the command:
 
 ```bash
-Telegram__Token='ваш-токен' Telegram__EnrollmentPin='ваш-общий-pin' \
-  dotnet run --project src/GroceryHelper
+Telegram__Token='your-token' Telegram__EnrollmentPin='your-shared-pin' \
+  dotnet run --project src/GroceryHelper.Telegram/GroceryHelper.Telegram.csproj
 ```
 
 ## Docker
@@ -52,32 +55,38 @@ Telegram__Token='ваш-токен' Telegram__EnrollmentPin='ваш-общий-p
 ```bash
 docker build -t grocery-helper .
 docker run -d --name grocery-helper --restart unless-stopped \
-  -e Telegram__Token='ваш-токен' \
-  -e Telegram__EnrollmentPin='ваш-общий-pin' \
+  -e Telegram__Token='your-token' \
+  -e Telegram__EnrollmentPin='your-shared-pin' \
   -v grocery-data:/data grocery-helper
 ```
 
-Данные SQLite хранятся в `/data/grocery.db` на именованном томе `grocery-data`.
-Для обновления: соберите новый образ, пересоздайте контейнер с тем же томом и переменными окружения.
+SQLite data is stored at `/data/grocery.db` on the named volume `grocery-data`.
+To upgrade, build a new image and recreate the container with the same volume
+and environment variables.
 
 ## Azure
 
-Приложение использует Telegram long polling и не открывает HTTP-порт, поэтому оно развёртывается
-как worker в Azure Container Apps без ingress. ACR хранит Docker-образы; Azure Files монтируется
-в `/data` для сохранения SQLite между перезапусками. Используется одна реплика, чтобы не запускать
-несколько poller-ов. При деплое workflow сначала деактивирует прежнюю ревизию, затем запускает
-новую; polling кратковременно приостанавливается.
+The application uses Telegram long polling and does not open an HTTP port, so
+it runs as a worker in Azure Container Apps without ingress. ACR stores Docker
+images; Azure Files is mounted at `/data` to preserve SQLite data across
+restarts. A single replica is used to avoid running multiple pollers. During
+deployment, the workflow first deactivates the previous revision and then
+starts the new one; polling is briefly paused.
 
-Однократное создание ресурсов требует Azure CLI, выбранной подписки и прав на создание ресурсов
-и role assignments. Скрипт зарегистрирует необходимые Azure resource providers, создаст resource
-group, ACR, Storage account, Container Apps environment, Log Analytics workspace и начальный
-образ. Container Apps отправляет container stdout/stderr и системные логи в Log Analytics; их
-можно искать в Azure Portal в workspace через **Logs** (таблицы `ContainerAppConsoleLogs_CL` и
-`ContainerAppSystemLogs_CL`). Хранение настроено на 30 дней. В Azure это аналогично CloudWatch:
-Azure Monitor — сервис мониторинга, а Log Analytics — место хранения и запросов логов. Расходы
-на Log Analytics зависят от объёма ingestion, поэтому учитывайте их при provisioning.
+Initial resource creation requires Azure CLI, a selected subscription, and
+permissions to create resources and role assignments. The script registers
+the required Azure resource providers, creates a resource group, ACR, storage
+account, Container Apps environment, Log Analytics workspace, and initial
+image. Container Apps sends container stdout/stderr and system logs to Log
+Analytics. Find them in the Azure portal under **Logs** in the workspace
+(tables `ContainerAppConsoleLogs_CL` and `ContainerAppSystemLogs_CL`). Log
+retention is set to 30 days. Azure Monitor is the monitoring service, and Log
+Analytics stores and queries logs; together they serve a role similar to
+CloudWatch. Log Analytics costs depend on ingestion volume, so account for
+them when provisioning.
 
-Для существующего deployment обновите только logging resources, не пересоздавая настройки приложения:
+To update only the logging resources for an existing deployment without
+recreating application settings:
 
 ```bash
 az deployment group create \
@@ -86,8 +95,8 @@ az deployment group create \
   --parameters location="${AZURE_LOCATION:-westeurope}"
 ```
 
-Для полного reconciliation существующей production-инфраструктуры используйте сохранённые
-не-секретные параметры и текущий image tag:
+To fully reconcile existing production infrastructure, use the saved
+non-secret parameters and current image tag:
 
 ```bash
 current_image="$(az containerapp show \
@@ -108,23 +117,25 @@ export AZURE_LOCATION='westeurope'
 export AZURE_KEY_VAULT_NAME='your-existing-vault-name'
 # Optional; defaults to AZURE_RESOURCE_GROUP.
 export AZURE_KEY_VAULT_RESOURCE_GROUP="$AZURE_RESOURCE_GROUP"
-# LLM is disabled by default. To enable Gemini or Groq, choose one:
+# The LLM is disabled by default. To enable Gemini or Groq, choose one:
 # export LLM_PROVIDER='Gemini'
 # export LLM_PROVIDER='Groq'
 bash infra/azure/bootstrap.sh
 ```
 
-В Key Vault должны существовать secrets `TelegramToken` и `EnrollmentPin`. Для включения
-LLM также добавьте secret `GeminiToken` или `GroqToken` для выбранного provider. Это **secrets**,
-не Key Vault keys. Key Vault должен использовать Azure RBAC permission model. Bicep создаёт
-отдельную managed identity для чтения secrets и назначает ей роль `Key Vault Secrets User` на
-этот vault; deployment identity должна иметь право создавать role assignments на vault
-(например, Owner или User Access Administrator). Значения secrets не передаются в Bicep или
-GitHub Actions.
+The Key Vault must contain secrets named `TelegramToken` and `EnrollmentPin`.
+To enable the LLM, also add the secret `GeminiToken` or `GroqToken` for the
+selected provider. These must be **secrets**, not Key Vault keys. The Key Vault
+must use the Azure RBAC permission model. Bicep creates a dedicated managed
+identity to read secrets and assigns it the `Key Vault Secrets User` role on
+the vault. The deployment identity must be allowed to create role assignments
+on the vault (for example, it must be an Owner or User Access Administrator).
+Secret values are never passed to Bicep or GitHub Actions.
 
-`llmProvider` принимает `Disabled`, `Gemini` или `Groq`; если параметр не передать, LLM отключён.
-Gemini использует модель `models/gemini-3.5-flash` и secret `GeminiToken`; Groq — модель
-`qwen/qwen3.8-27b` и secret `GroqToken`. Для прямого Bicep deployment передайте provider:
+`llmProvider` accepts `Disabled`, `Gemini`, or `Groq`; if omitted, the LLM is
+disabled. Gemini uses model `models/gemini-3.5-flash` and secret `GeminiToken`;
+Groq uses model `qwen/qwen3.8-27b` and secret `GroqToken`. To deploy Bicep
+directly, pass the provider:
 
 ```bash
 az deployment group create -g "$AZURE_RESOURCE_GROUP" --template-file infra/azure/main.bicep \
@@ -135,52 +146,60 @@ az deployment group create -g "$AZURE_RESOURCE_GROUP" --template-file infra/azur
     llmProvider=Gemini
 ```
 
-Bicep configures versionless Key Vault references; Container Apps reads the values using its
-managed identity. Image-only deployments via `infra/azure/deploy.sh` leave these settings intact
-and do not need access to the vault or secret values.
+Bicep configures versionless Key Vault references; Container Apps reads the
+values using its managed identity. Image-only deployments through
+`infra/azure/deploy.sh` leave these settings intact and do not need access to
+the vault or secret values.
 
-Для автоматического деплоя добавьте GitHub-to-Azure OIDC identity и repository variables:
+To enable automatic deployment, add a GitHub-to-Azure OIDC identity and
+repository variables:
 
 ```bash
 export AZURE_RESOURCE_GROUP='grocery-helper-rg'
 bash infra/azure/configure-github-oidc.sh
 ```
 
-Скрипт создаёт federated credential только для `main`, назначает права на push в ACR и обновление
-Container App, затем записывает необходимые несекретные значения через `gh`. Он не создаёт
-client secret.
+The script creates a federated credential for `main` only, grants permission
+to push to ACR and update the Container App, then writes the required
+non-secret values with `gh`. It does not create a client secret.
 
 ### CI/CD
 
-| Workflow | Запуск | Что делает |
-| --- | --- | --- |
-| `CI` | каждый push в `main` и каждый pull request | юнит-тесты и проверочная сборка Docker-образа (без публикации) |
-| `Release` | вручную: Actions → `Release` → Run workflow (только `main`) | выпускает новую версию и, опционально, деплоит её |
-| `Deploy specific version` | вручную: Actions → `Deploy specific version` → Run workflow (только `main`) | деплоит уже выпущенную версию: откат или повторный деплой |
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `CI` | Every push to `main` and every pull request | Runs unit tests and builds a Docker image without publishing it |
+| `Release` | Manual: Actions → `Release` → Run workflow (only on `main`) | Releases a new version and optionally deploys it |
+| `Deploy specific version` | Manual: Actions → `Deploy specific version` → Run workflow (only on `main`) | Deploys an already released version for rollback or redeployment |
 
-**Релиз.** В `Release` выберите `bump` (`patch`, `minor` или `major`) и `deploy` (по умолчанию включён).
-Workflow берёт последний git-тег `vX.Y.Z` (если тегов нет, начинает с `v0.0.0`), увеличивает нужную
-часть версии, прогоняет тесты и собирает образ с `VERSION` (попадает в версию сборки приложения).
-Образ публикуется в ACR как `grocery-helper:X.Y.Z` и `grocery-helper:latest`; только после этого
-создаются git-тег `vX.Y.Z` и GitHub Release с автоматическими заметками, так что неудачная сборка не
-оставляет тега. Если `deploy` включён, следующий job деплоит именно эту версию. Снимите `deploy`,
-чтобы только выпустить версию.
+**Release.** In `Release`, choose a `bump` (`patch`, `minor`, or `major`) and
+whether to `deploy` (enabled by default). The workflow reads the latest
+`vX.Y.Z` Git tag (or starts from `v0.0.0` if there are no tags), increments the
+selected version component, runs tests, and builds an image with `VERSION`
+embedded in the application build version. It publishes the image to ACR as
+`grocery-helper:X.Y.Z` and `grocery-helper:latest`; only then does it create
+the `vX.Y.Z` Git tag and GitHub Release with generated notes, so a failed
+build does not leave a tag behind. If `deploy` is enabled, the next job
+deploys that exact version. Disable `deploy` to publish a release only.
 
-**Откат.** В `Deploy specific version` укажите `version` в формате `1.2.3`; workflow проверит, что
-образ есть в ACR, и задеплоит его. Деплой всегда использует явный тег версии, а не `latest`.
+**Rollback.** In `Deploy specific version`, enter a `version` in `1.2.3`
+format. The workflow checks that the image exists in ACR and deploys it.
+Deployments always use an explicit version tag, never `latest`.
 
-Оба деплоя используют `infra/azure/deploy.sh` и общую блокировку `azure-production`, поэтому не
-пересекаются. Во время замены скрипт деактивирует предыдущую ревизию, а после запуска проверяет новую.
-При ошибке деплоя он пытается снова активировать предыдущую ревизию.
+Both deployment workflows use `infra/azure/deploy.sh` and the shared
+`azure-production` concurrency lock, so they cannot overlap. During a
+replacement, the script deactivates the previous revision and checks the new
+one after startup. If deployment fails, it attempts to reactivate the
+previous revision.
 
-SQLite остаётся на Azure Files с `journal_mode=DELETE` и одной репликой; проверьте работу SQLite
-на Azure mount при первом запуске. Отдельная Azure-копия базы пока не настраивается: `/backup`
-отправляет копию в Telegram подключённым пользователям и служит текущим способом восстановления.
-Для LLM при необходимости добавьте `Llm__Url`, `Llm__ApiKey` и остальные настройки как Container
-Apps secrets и переменные окружения, а не в GitHub workflow.
+SQLite remains on Azure Files with `journal_mode=DELETE` and a single
+replica; verify SQLite works on the Azure mount during the first run. A
+separate Azure database backup is not configured yet: `/backup` sends a copy
+to enrolled users on Telegram and remains the current recovery method. If
+needed, add `Llm__Url`, `Llm__ApiKey`, and other LLM settings as Container Apps
+secrets and environment variables, not in the GitHub workflow.
 
-## Перенос на другой хостинг
+## Move to another host
 
-Создайте резервную копию командой `/backup` или остановите приложение и скопируйте
-`/data/grocery.db`. Поместите файл на постоянный том нового хоста и запустите тот же образ
-с теми же переменными окружения.
+Create a backup with `/backup`, or stop the application and copy
+`/data/grocery.db`. Put the file on persistent storage on the new host and run
+the same image with the same environment variables.

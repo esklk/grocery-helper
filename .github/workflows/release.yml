@@ -69,7 +69,7 @@ jobs:
           dotnet-version: 10.0.x
 
       - name: Run tests
-        run: dotnet test tests/GroceryHelper.Tests/GroceryHelper.Tests.csproj --configuration Release
+        run: dotnet test GroceryHelper.sln --configuration Release
 
       - name: Sign in to Azure with OIDC
         uses: azure/login@v2

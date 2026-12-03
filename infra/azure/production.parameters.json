@@ -12,7 +12,7 @@
       "value": "grocery-helper-rg"
     },
     "llmProvider": {
-      "value": "Groq"
+      "value": "Disabled"
     }
   }
 }

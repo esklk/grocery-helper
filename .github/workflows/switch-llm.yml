@@ -1,0 +1,51 @@
+name: Switch production LLM
+run-name: Switch production LLM to ${{ inputs.provider }}
+
+# Manually change the LLM provider without building or deploying a new image.
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: LLM provider to use in production.
+        required: true
+        type: choice
+        default: Disabled
+        options:
+          - Disabled
+          - Gemini
+          - Groq
+
+permissions:
+  contents: read
+
+concurrency:
+  group: azure-production
+  cancel-in-progress: false
+
+jobs:
+  switch:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Sign in to Azure with OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Install Container Apps CLI extension
+        run: az extension add --name containerapp --upgrade
+
+      - name: Switch LLM provider
+        run: bash infra/azure/switch-llm.sh
+        env:
+          AZURE_CONTAINER_APP_NAME: ${{ vars.AZURE_CONTAINER_APP_NAME }}
+          AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          LLM_PROVIDER: ${{ inputs.provider }}

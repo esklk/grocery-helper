@@ -157,6 +157,7 @@ client secret.
 | `CI` | каждый push в `main` и каждый pull request | юнит-тесты и проверочная сборка Docker-образа (без публикации) |
 | `Release` | вручную: Actions → `Release` → Run workflow (только `main`) | выпускает новую версию и, опционально, деплоит её |
 | `Deploy specific version` | вручную: Actions → `Deploy specific version` → Run workflow (только `main`) | деплоит уже выпущенную версию: откат или повторный деплой |
+| `Switch production LLM` | вручную: Actions → `Switch production LLM` → Run workflow (только `main`) | переключает production между `Disabled`, `Gemini` и `Groq` без сборки или смены образа |
 
 **Релиз.** В `Release` выберите `bump` (`patch`, `minor` или `major`) и `deploy` (по умолчанию включён).
 Workflow берёт последний git-тег `vX.Y.Z` (если тегов нет, начинает с `v0.0.0`), увеличивает нужную
@@ -168,6 +169,12 @@ Workflow берёт последний git-тег `vX.Y.Z` (если тегов 
 
 **Откат.** В `Deploy specific version` укажите `version` в формате `1.2.3`; workflow проверит, что
 образ есть в ACR, и задеплоит его. Деплой всегда использует явный тег версии, а не `latest`.
+
+**Переключение LLM.** В `Switch production LLM` выберите `Disabled`, `Gemini` или `Groq`.
+Для Gemini/Groq соответствующий Key Vault secret (`GeminiToken` или `GroqToken`) должен быть
+создан заранее. Workflow использует уже настроенную в Container App Key Vault managed identity,
+не читает значение секрета и не меняет образ. Переключение использует ту же блокировку, что и
+деплои, и ожидает остановки старой ревизии до запуска новой.
 
 Оба деплоя используют `infra/azure/deploy.sh` и общую блокировку `azure-production`, поэтому не
 пересекаются. Во время замены скрипт деактивирует предыдущую ревизию, а после запуска проверяет новую.

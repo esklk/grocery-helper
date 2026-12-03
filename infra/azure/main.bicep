@@ -41,6 +41,7 @@ var acrPullRoleId = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var deployContainerApp = !empty(containerImage)
 var llmEnabled = llmProvider != 'Disabled'
 var llmApiKeySecretName = llmProvider == 'Gemini' ? 'GeminiToken' : 'GroqToken'
+var llmContainerSecretName = 'llm-${toLower(llmProvider)}-api-key'
 var llmUrl = llmProvider == 'Gemini'
   ? 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
   : llmProvider == 'Groq'
@@ -60,7 +61,7 @@ var appSecrets = concat([
   }
 ], llmEnabled ? [
   {
-    name: 'llm-api-key'
+    name: llmContainerSecretName
     keyVaultUrl: '${keyVault.properties.vaultUri}secrets/${llmApiKeySecretName}'
     identity: keyVaultIdentity.id
   }
@@ -84,7 +85,7 @@ var appSecretEnv = concat([
 ], llmEnabled ? [
   {
     name: 'Llm__ApiKey'
-    secretRef: 'llm-api-key'
+    secretRef: llmContainerSecretName
   }
 ] : [])
 

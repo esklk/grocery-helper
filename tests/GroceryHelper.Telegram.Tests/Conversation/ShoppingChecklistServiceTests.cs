@@ -1,7 +1,8 @@
-using GroceryHelper.Conversation;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Shopping.Models;
+using GroceryHelper.Telegram.Shopping.Services;
 
-namespace GroceryHelper.Tests.Conversation;
+namespace GroceryHelper.Telegram.Tests.Conversation;
 
 public sealed class ShoppingChecklistServiceTests : IDisposable
 {

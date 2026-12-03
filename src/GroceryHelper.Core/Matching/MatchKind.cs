@@ -1,4 +1,4 @@
-namespace GroceryHelper.Core;
+namespace GroceryHelper.Core.Matching;
 
 public enum MatchKind
 {

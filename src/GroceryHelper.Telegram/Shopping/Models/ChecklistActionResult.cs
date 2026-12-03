@@ -1,4 +1,4 @@
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Shopping.Models;
 
 public enum ChecklistActionResult
 {

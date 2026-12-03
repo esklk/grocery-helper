@@ -1,4 +1,6 @@
-namespace GroceryHelper.Core;
+using GroceryHelper.Core.Shopping.Models;
+
+namespace GroceryHelper.Core.Shopping.Services;
 
 internal sealed class ShoppingListAccumulator
 {

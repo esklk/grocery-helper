@@ -1,6 +1,7 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Parsing;
 
-namespace GroceryHelper.Tests.Core;
+namespace GroceryHelper.Core.Tests.Core;
 
 public class IngredientTextParserTests
 {

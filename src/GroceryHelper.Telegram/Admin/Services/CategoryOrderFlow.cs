@@ -1,7 +1,10 @@
-using GroceryHelper.Data;
-using GroceryHelper.Conversation.State;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Services;
 
 public sealed class CategoryOrderFlow
 {

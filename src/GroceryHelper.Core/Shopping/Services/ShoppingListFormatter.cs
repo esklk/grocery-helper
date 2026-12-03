@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text;
+using GroceryHelper.Core.Shopping.Models;
 
-namespace GroceryHelper.Core;
+namespace GroceryHelper.Core.Shopping.Services;
 
 public static class ShoppingListFormatter
 {

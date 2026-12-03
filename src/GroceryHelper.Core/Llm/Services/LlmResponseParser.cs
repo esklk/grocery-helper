@@ -1,7 +1,8 @@
 using System.Text.Json;
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Parsing;
 
-namespace GroceryHelper.Llm;
+namespace GroceryHelper.Core.Llm.Services;
 
 public static class LlmResponseParser
 {

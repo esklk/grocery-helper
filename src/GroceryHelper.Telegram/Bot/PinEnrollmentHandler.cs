@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
-using GroceryHelper.Conversation;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Messaging.Services;
 
-namespace GroceryHelper.Telegram;
+namespace GroceryHelper.Telegram.Bot;
 
 public sealed class PinEnrollmentHandler
 {

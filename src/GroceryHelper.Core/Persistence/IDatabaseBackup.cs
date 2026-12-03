@@ -1,4 +1,4 @@
-namespace GroceryHelper.Data;
+namespace GroceryHelper.Core.Persistence;
 
 public interface IDatabaseBackup
 {

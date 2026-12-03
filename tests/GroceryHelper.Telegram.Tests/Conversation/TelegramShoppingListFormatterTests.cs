@@ -1,7 +1,8 @@
-using GroceryHelper.Core;
-using GroceryHelper.Conversation;
+using GroceryHelper.Core.Shopping.Models;
+using GroceryHelper.Core.Shopping.Services;
+using GroceryHelper.Telegram.Shopping.Services;
 
-namespace GroceryHelper.Tests.Conversation;
+namespace GroceryHelper.Telegram.Tests.Conversation;
 
 public class TelegramShoppingListFormatterTests
 {

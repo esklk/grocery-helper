@@ -1,4 +1,4 @@
-namespace GroceryHelper.Data;
+namespace GroceryHelper.Core.Persistence;
 
 /// <summary>
 /// Schema versioning via PRAGMA user_version. Scripts[i] upgrades the database to version i+1.

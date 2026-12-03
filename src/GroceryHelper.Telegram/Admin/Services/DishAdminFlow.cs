@@ -1,9 +1,15 @@
 using System.Net;
-using GroceryHelper.Core;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Parsing;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Admin.Models;
+using GroceryHelper.Telegram.Bot;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Services;
 
 public sealed class DishAdminFlow
 {
@@ -225,7 +231,7 @@ public sealed class DishAdminFlow
     private async Task<int> ShowRenameOptionsAsync(
         long chatId,
         Dish dish,
-        Session session,
+        Session.Session session,
         int? messageId,
         CancellationToken ct)
     {
@@ -341,7 +347,7 @@ public sealed class DishAdminFlow
 
     private async Task RenameDishFromTextAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         string text,
         CancellationToken ct)
     {
@@ -386,7 +392,7 @@ public sealed class DishAdminFlow
     }
 
     private static bool IsCurrentRenamePrompt(
-        Session session,
+        Session.Session session,
         long dishId,
         string token,
         int? messageId)

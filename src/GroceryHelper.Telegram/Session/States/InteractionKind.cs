@@ -1,4 +1,4 @@
-namespace GroceryHelper.Conversation.State;
+namespace GroceryHelper.Telegram.Session.States;
 
 public enum InteractionKind
 {

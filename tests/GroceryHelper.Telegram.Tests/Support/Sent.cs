@@ -1,6 +1,6 @@
-using GroceryHelper.Conversation;
+using GroceryHelper.Telegram.Messaging.Models;
 
-namespace GroceryHelper.Tests.Support;
+namespace GroceryHelper.Telegram.Tests.Support;
 
 public sealed record Sent(
     int MessageId,

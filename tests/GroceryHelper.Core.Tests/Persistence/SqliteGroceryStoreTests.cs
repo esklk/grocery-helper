@@ -1,7 +1,7 @@
-using GroceryHelper.Core;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Persistence;
 
-namespace GroceryHelper.Tests.Data;
+namespace GroceryHelper.Core.Tests.Persistence;
 
 public class SqliteGroceryStoreTests
 {

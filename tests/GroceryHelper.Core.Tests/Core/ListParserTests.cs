@@ -1,6 +1,7 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Parsing;
+using GroceryHelper.Core.Shopping.Models;
 
-namespace GroceryHelper.Tests.Core;
+namespace GroceryHelper.Core.Tests.Core;
 
 public class ListParserTests
 {

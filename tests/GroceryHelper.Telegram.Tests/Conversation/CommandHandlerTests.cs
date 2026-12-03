@@ -1,11 +1,14 @@
-using GroceryHelper.Conversation;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Core;
-using GroceryHelper.Data;
-using GroceryHelper.Tests.Support;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Admin.Services;
+using GroceryHelper.Telegram.Backup;
+using GroceryHelper.Telegram.Bot;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
+using GroceryHelper.Telegram.Tests.Support;
 using Microsoft.Extensions.DependencyInjection;
 
-namespace GroceryHelper.Tests.Conversation;
+namespace GroceryHelper.Telegram.Tests.Conversation;
 
 public class CommandHandlerTests : IDisposable
 {
@@ -530,7 +533,7 @@ public class CommandHandlerTests : IDisposable
     {
         _store.SaveDish(null, "Драники", Array.Empty<Ingredient>());
         _store.SetProductCategory("Картошка", "Овощи");
-        var active = new Session
+        var active = new Session.Session
         {
             ActiveInteraction = InteractionKind.ConfirmingMatch,
             Planning = new PlanningState
@@ -558,7 +561,7 @@ public class CommandHandlerTests : IDisposable
     {
         var dishId = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
         _store.SetProductCategory("Картошка", "Овощи");
-        var active = new Session
+        var active = new Session.Session
         {
             ActiveInteraction = InteractionKind.EditingDish,
             DishEdit = new DishEditState { DishId = dishId }

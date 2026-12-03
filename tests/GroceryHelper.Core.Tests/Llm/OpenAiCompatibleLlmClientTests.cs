@@ -1,9 +1,10 @@
 using System.Net;
 using System.Text;
-using GroceryHelper.Core;
-using GroceryHelper.Llm;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Llm;
+using GroceryHelper.Core.Llm.Services;
 
-namespace GroceryHelper.Tests.Llm;
+namespace GroceryHelper.Core.Tests.Llm;
 
 public class OpenAiCompatibleLlmClientTests
 {

@@ -1,10 +1,19 @@
 using System.Net;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Core;
-using GroceryHelper.Data;
-using GroceryHelper.Llm;
+using GroceryHelper.Core.Llm.Services;
+using GroceryHelper.Core.Matching;
+using GroceryHelper.Core.Parsing;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Core.Shopping.Models;
+using GroceryHelper.Core.Shopping.Services;
+using GroceryHelper.Telegram.Admin.Services;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
+using GroceryHelper.Telegram.Shopping.Models;
+using GroceryHelper.Telegram.Shopping.Services;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Bot;
 
 public sealed class ConversationEngine
 {
@@ -136,7 +145,7 @@ public sealed class ConversationEngine
         _checklists.Clear(chatId);
         var names = _dishes.GetDishNames();
         var known = parsed.Count(line => DishMatcher.Match(line.Name, names).Kind == MatchKind.Exact);
-        var session = new Session
+        var session = new Session.Session
         {
             ActiveInteraction = InteractionKind.Planning,
             Planning = new PlanningState
@@ -156,7 +165,7 @@ public sealed class ConversationEngine
         await AdvanceAsync(chatId, session, ct);
     }
 
-    private async Task AdvanceAsync(long chatId, Session session, CancellationToken ct)
+    private async Task AdvanceAsync(long chatId, Session.Session session, CancellationToken ct)
     {
         var planning = session.Planning!;
         while (planning.Cursor < planning.Lines.Count)
@@ -191,7 +200,7 @@ public sealed class ConversationEngine
 
     private async Task AskMatchAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         PlannedLine line,
         MatchResult match,
         CancellationToken ct)
@@ -220,7 +229,7 @@ public sealed class ConversationEngine
 
     private async Task HandleMatchAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         string arg,
         int? messageId,
         CancellationToken ct)
@@ -248,7 +257,7 @@ public sealed class ConversationEngine
         await AdvanceAsync(chatId, session, ct);
     }
 
-    private async Task BeginNewDishAsync(long chatId, Session session, PlannedLine line, CancellationToken ct)
+    private async Task BeginNewDishAsync(long chatId, Session.Session session, PlannedLine line, CancellationToken ct)
     {
         session.ActiveInteraction = InteractionKind.AwaitingIngredients;
         session.Planning!.Candidates.Clear();
@@ -276,7 +285,7 @@ public sealed class ConversationEngine
 
     private async Task HandleIngredientsAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         string text,
         int? messageId,
         CancellationToken ct)
@@ -299,7 +308,7 @@ public sealed class ConversationEngine
 
     private async Task HandleSkipAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         int? messageId,
         CancellationToken ct)
     {
@@ -313,7 +322,7 @@ public sealed class ConversationEngine
 
     private async Task UpdatePlanStatusAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         bool complete,
         CancellationToken ct)
     {
@@ -347,7 +356,7 @@ public sealed class ConversationEngine
 
     private async Task AfterCategoriesAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         CancellationToken ct,
         bool tryBatchCategorization = false)
     {
@@ -379,7 +388,7 @@ public sealed class ConversationEngine
 
     private async Task HandleEditAsync(
         long chatId,
-        Session session,
+        Session.Session session,
         string text,
         int? messageId,
         CancellationToken ct)
@@ -408,7 +417,7 @@ public sealed class ConversationEngine
         await MessageLifecycle.DeleteIfKnownAsync(_messenger, chatId, messageId, ct);
     }
 
-    private async Task HandleCategoryAsync(long chatId, Session session, string arg, CancellationToken ct)
+    private async Task HandleCategoryAsync(long chatId, Session.Session session, string arg, CancellationToken ct)
     {
         if (!_categoryAssignment.TryApplyCategory(session, arg))
         {
@@ -419,7 +428,7 @@ public sealed class ConversationEngine
         await AfterCategoriesAsync(chatId, session, ct);
     }
 
-    private async Task FinishAsync(long chatId, Session session, CancellationToken ct)
+    private async Task FinishAsync(long chatId, Session.Session session, CancellationToken ct)
     {
         await UpdatePlanStatusAsync(chatId, session, true, ct);
 

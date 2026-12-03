@@ -1,10 +1,14 @@
 using System.Net;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Core;
-using GroceryHelper.Data;
-using GroceryHelper.Llm;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Llm.Services;
+using GroceryHelper.Core.Parsing;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Services;
 
 public sealed class CategoryAssignmentFlow
 {
@@ -69,7 +73,7 @@ public sealed class CategoryAssignmentFlow
             ct);
     }
 
-    public async Task PromptNextCategoryAsync(long chatId, Session session, CancellationToken ct)
+    public async Task PromptNextCategoryAsync(long chatId, Session.Session session, CancellationToken ct)
     {
         var planning = session.Planning!;
         var product = planning.PendingProducts[0];
@@ -103,7 +107,7 @@ public sealed class CategoryAssignmentFlow
         }
     }
 
-    public bool TryApplyCategory(Session session, string argument)
+    public bool TryApplyCategory(Session.Session session, string argument)
     {
         var order = _categories.GetCategoryOrder();
         if (!int.TryParse(argument, out var index) || index < 0 || index >= order.Count ||
@@ -118,7 +122,7 @@ public sealed class CategoryAssignmentFlow
         return true;
     }
 
-    public async Task ClearPromptAsync(long chatId, Session session, CancellationToken ct)
+    public async Task ClearPromptAsync(long chatId, Session.Session session, CancellationToken ct)
     {
         if (session.CategorySelection?.PromptMessageId is { } messageId)
         {

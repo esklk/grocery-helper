@@ -1,6 +1,6 @@
 using System.Text;
 
-namespace GroceryHelper.Core;
+namespace GroceryHelper.Core.Parsing;
 
 public static class TextNormalizer
 {

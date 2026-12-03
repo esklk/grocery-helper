@@ -1,4 +1,4 @@
-namespace GroceryHelper.Telegram;
+namespace GroceryHelper.Telegram.Bot;
 
 public sealed class TelegramOptions
 {

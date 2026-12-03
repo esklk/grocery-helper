@@ -1,9 +1,14 @@
 using System.Net;
-using GroceryHelper.Core;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Admin.Models;
+using GroceryHelper.Telegram.Bot;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Services;
 
 public sealed class ProductAdminFlow
 {
@@ -218,7 +223,7 @@ public sealed class ProductAdminFlow
         SessionStorage.Save(_sessions, chatId, session);
     }
 
-    private async Task RenameProductFromTextAsync(long chatId, Session session, string text, CancellationToken ct)
+    private async Task RenameProductFromTextAsync(long chatId, Session.Session session, string text, CancellationToken ct)
     {
         var product = session.ProductRename is { } rename ? _products.GetProduct(rename.ProductId) : null;
         if (product is null)
@@ -280,7 +285,7 @@ public sealed class ProductAdminFlow
         await _messenger.SendAsync(chatId, $"Продукт <b>{Esc(product.Name)}</b> удалён.", null, ct);
     }
 
-    private async Task ChooseCategoryAsync(long chatId, Session session, string argument, CancellationToken ct)
+    private async Task ChooseCategoryAsync(long chatId, Session.Session session, string argument, CancellationToken ct)
     {
         var order = _categories.GetCategoryOrder();
         if (!int.TryParse(argument, out var index) || index < 0 || index >= order.Count)

@@ -1,4 +1,4 @@
-namespace GroceryHelper.Core;
+namespace GroceryHelper.Core.Shopping.Models;
 
 public sealed record ShoppingItem(
     string Product,

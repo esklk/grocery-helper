@@ -1,7 +1,10 @@
-using GroceryHelper.Core;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Backup;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Session;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Bot;
 
 public sealed class CommandHandler
 {

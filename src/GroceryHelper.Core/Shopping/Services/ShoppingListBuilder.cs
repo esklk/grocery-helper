@@ -1,4 +1,7 @@
-namespace GroceryHelper.Core;
+using GroceryHelper.Core.Parsing;
+using GroceryHelper.Core.Shopping.Models;
+
+namespace GroceryHelper.Core.Shopping.Services;
 
 public static class ShoppingListBuilder
 {

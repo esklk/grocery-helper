@@ -1,6 +1,7 @@
-using GroceryHelper.Conversation;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
 
-namespace GroceryHelper.Tests.Conversation;
+namespace GroceryHelper.Telegram.Tests.Conversation;
 
 public class CallbackDataParserTests
 {

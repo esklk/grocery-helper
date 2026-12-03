@@ -1,9 +1,8 @@
-using GroceryHelper.Conversation;
-using GroceryHelper.Data;
-using GroceryHelper.Telegram;
-using GroceryHelper.Tests.Support;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Bot;
+using GroceryHelper.Telegram.Tests.Support;
 
-namespace GroceryHelper.Tests.Conversation;
+namespace GroceryHelper.Telegram.Tests.Conversation;
 
 public class PinEnrollmentHandlerTests
 {

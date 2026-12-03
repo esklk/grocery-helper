@@ -1,10 +1,12 @@
-using GroceryHelper.Conversation;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Core;
-using GroceryHelper.Data;
-using GroceryHelper.Tests.Support;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Bot;
+using GroceryHelper.Telegram.Session;
+using GroceryHelper.Telegram.Session.States;
+using GroceryHelper.Telegram.Shopping.Models;
+using GroceryHelper.Telegram.Tests.Support;
 
-namespace GroceryHelper.Tests.Conversation;
+namespace GroceryHelper.Telegram.Tests.Conversation;
 
 public class ConversationEngineTests : IDisposable
 {
@@ -704,7 +706,7 @@ public class ConversationEngineTests : IDisposable
     {
         var id = _store.SaveDish(null, "Драники", new[] { new Ingredient("Картошка", 2m) });
         _store.SetProductCategory("Картошка", "Овощи");
-        SessionStorage.Save(_store, Chat, new Session
+        SessionStorage.Save(_store, Chat, new Session.Session
         {
             ActiveInteraction = InteractionKind.EditingDish,
             DishEdit = new DishEditState { DishId = id }

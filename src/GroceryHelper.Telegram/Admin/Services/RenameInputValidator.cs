@@ -1,6 +1,6 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Parsing;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Services;
 
 internal static class RenameInputValidator
 {

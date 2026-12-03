@@ -1,6 +1,6 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
 
-namespace GroceryHelper.Data;
+namespace GroceryHelper.Core.Persistence;
 
 public interface IProductRepository
 {

@@ -1,6 +1,8 @@
-using GroceryHelper.Core;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
+using GroceryHelper.Telegram.Shopping.Models;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Shopping.Services;
 
 public sealed class ShoppingChecklistRenderer
 {

@@ -1,10 +1,7 @@
 using System.Globalization;
-using GroceryHelper.Conversation;
-using GroceryHelper.Data;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using GroceryHelper.Core.Persistence;
 
-namespace GroceryHelper.Telegram;
+namespace GroceryHelper.Telegram.Backup;
 
 public sealed class BackupService : BackgroundService
 {

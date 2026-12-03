@@ -1,8 +1,9 @@
 using System.Globalization;
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Parsing;
 using Microsoft.Data.Sqlite;
 
-namespace GroceryHelper.Data;
+namespace GroceryHelper.Core.Persistence;
 
 public sealed class SqliteGroceryStore :
     IDishRepository,

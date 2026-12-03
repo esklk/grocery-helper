@@ -1,4 +1,6 @@
-namespace GroceryHelper.Conversation;
+using GroceryHelper.Telegram.Messaging.Models;
+
+namespace GroceryHelper.Telegram.Messaging.Services;
 
 public static class Buttons
 {

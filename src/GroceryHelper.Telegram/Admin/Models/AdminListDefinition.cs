@@ -1,4 +1,4 @@
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Models;
 
 public sealed record AdminListDefinition<T>(
     AdminListKind Kind,

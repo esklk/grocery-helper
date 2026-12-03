@@ -1,12 +1,10 @@
-using GroceryHelper.Conversation;
-using GroceryHelper.Data;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Messaging.Services;
 using Telegram.Bot;
 using Telegram.Bot.Types;
 using Telegram.Bot.Types.Enums;
 
-namespace GroceryHelper.Telegram;
+namespace GroceryHelper.Telegram.Bot;
 
 public sealed class BotService : BackgroundService
 {

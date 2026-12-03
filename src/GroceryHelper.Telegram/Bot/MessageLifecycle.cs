@@ -1,4 +1,6 @@
-namespace GroceryHelper.Conversation;
+using GroceryHelper.Telegram.Messaging.Services;
+
+namespace GroceryHelper.Telegram.Bot;
 
 internal static class MessageLifecycle
 {

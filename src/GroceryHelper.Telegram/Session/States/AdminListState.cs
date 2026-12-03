@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
+using GroceryHelper.Telegram.Admin.Models;
 
-namespace GroceryHelper.Conversation.State;
+namespace GroceryHelper.Telegram.Session.States;
 
 public sealed class AdminListState
 {

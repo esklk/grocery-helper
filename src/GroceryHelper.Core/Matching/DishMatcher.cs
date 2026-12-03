@@ -1,4 +1,7 @@
-namespace GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Parsing;
+
+namespace GroceryHelper.Core.Matching;
 
 public static class DishMatcher
 {

@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 
-namespace GroceryHelper.Data;
+namespace GroceryHelper.Core.Persistence;
 
 public static class Migrator
 {

@@ -1,6 +1,6 @@
-using GroceryHelper.Conversation.State;
+using GroceryHelper.Telegram.Session.States;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Session;
 
 public sealed class Session
 {

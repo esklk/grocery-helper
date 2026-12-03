@@ -1,11 +1,13 @@
-using GroceryHelper.Conversation;
 using GroceryHelper.Core;
-using GroceryHelper.Data;
-using GroceryHelper.Llm;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Llm;
+using GroceryHelper.Core.Llm.Services;
+using GroceryHelper.Core.Persistence;
 using GroceryHelper.Telegram;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using GroceryHelper.Telegram.Admin.Services;
+using GroceryHelper.Telegram.Backup;
+using GroceryHelper.Telegram.Bot;
+using GroceryHelper.Telegram.Messaging.Services;
 using Telegram.Bot;
 
 var builder = Host.CreateApplicationBuilder(args);

@@ -1,6 +1,7 @@
-using GroceryHelper.Conversation;
+using GroceryHelper.Telegram.Messaging.Models;
+using GroceryHelper.Telegram.Messaging.Services;
 
-namespace GroceryHelper.Tests.Support;
+namespace GroceryHelper.Telegram.Tests.Support;
 
 public sealed class FakeMessenger : IMessenger
 {

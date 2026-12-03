@@ -1,7 +1,8 @@
 using System.Globalization;
 using System.Text.RegularExpressions;
+using GroceryHelper.Core.Catalog;
 
-namespace GroceryHelper.Core;
+namespace GroceryHelper.Core.Parsing;
 
 public static class IngredientTextParser
 {

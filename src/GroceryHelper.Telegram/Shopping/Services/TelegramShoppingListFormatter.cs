@@ -1,8 +1,9 @@
 using System.Net;
 using System.Text;
-using GroceryHelper.Core;
+using GroceryHelper.Core.Shopping.Models;
+using GroceryHelper.Core.Shopping.Services;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Shopping.Services;
 
 public static class TelegramShoppingListFormatter
 {

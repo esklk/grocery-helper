@@ -1,6 +1,8 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Shopping.Models;
+using GroceryHelper.Core.Shopping.Services;
 
-namespace GroceryHelper.Tests.Core;
+namespace GroceryHelper.Core.Tests.Core;
 
 public class ShoppingListBuilderTests
 {

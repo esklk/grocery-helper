@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
+using GroceryHelper.Core.Shopping.Models;
 
-namespace GroceryHelper.Core;
+namespace GroceryHelper.Core.Parsing;
 
 public static class ListParser
 {

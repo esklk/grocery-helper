@@ -1,6 +1,6 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
 
-namespace GroceryHelper.Conversation.State;
+namespace GroceryHelper.Telegram.Session.States;
 
 public sealed class DishRenameState
 {

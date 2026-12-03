@@ -1,6 +1,6 @@
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
 
-namespace GroceryHelper.Llm;
+namespace GroceryHelper.Core.Llm.Services;
 
 public interface ILlmClient
 {

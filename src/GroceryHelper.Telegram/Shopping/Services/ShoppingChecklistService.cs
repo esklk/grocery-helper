@@ -1,7 +1,8 @@
 using System.Text.Json;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Shopping.Models;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Shopping.Services;
 
 public sealed class ShoppingChecklistService
 {

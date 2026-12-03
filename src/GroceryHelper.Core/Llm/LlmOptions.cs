@@ -1,4 +1,4 @@
-namespace GroceryHelper.Llm;
+namespace GroceryHelper.Core.Llm;
 
 public sealed class LlmOptions
 {

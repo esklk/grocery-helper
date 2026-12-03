@@ -1,7 +1,9 @@
-using GroceryHelper.Core;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Admin.Models;
+using GroceryHelper.Telegram.Messaging.Services;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Admin.Services;
 
 public static class AdminListPresenters
 {

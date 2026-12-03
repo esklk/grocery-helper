@@ -1,7 +1,7 @@
-using GroceryHelper.Core;
-using GroceryHelper.Llm;
+using GroceryHelper.Core.Catalog;
+using GroceryHelper.Core.Llm.Services;
 
-namespace GroceryHelper.Tests.Support;
+namespace GroceryHelper.Telegram.Tests.Support;
 
 public sealed class FakeLlm : ILlmClient
 {

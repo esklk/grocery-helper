@@ -1,8 +1,9 @@
 using System.Text.Json;
-using GroceryHelper.Conversation.State;
-using GroceryHelper.Data;
+using GroceryHelper.Core.Persistence;
+using GroceryHelper.Telegram.Admin.Models;
+using GroceryHelper.Telegram.Session.States;
 
-namespace GroceryHelper.Conversation;
+namespace GroceryHelper.Telegram.Session;
 
 public static class SessionStorage
 {

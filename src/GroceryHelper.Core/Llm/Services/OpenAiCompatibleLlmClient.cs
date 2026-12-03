@@ -2,10 +2,10 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using GroceryHelper.Core;
+using GroceryHelper.Core.Catalog;
 using Microsoft.Extensions.Logging;
 
-namespace GroceryHelper.Llm;
+namespace GroceryHelper.Core.Llm.Services;
 
 public sealed class OpenAiCompatibleLlmClient : ILlmClient
 {

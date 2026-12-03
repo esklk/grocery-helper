@@ -8,7 +8,7 @@ public static class SessionStorage
 {
     private const int CurrentVersion = 1;
 
-    public static Session Load(IGroceryStore store, long chatId)
+    public static Session Load(ISessionStore store, long chatId)
     {
         var json = store.LoadSession(chatId);
         if (json is null)
@@ -34,19 +34,19 @@ public static class SessionStorage
         return NewSession();
     }
 
-    public static void Save(IGroceryStore store, long chatId, Session session)
+    public static void Save(ISessionStore store, long chatId, Session session)
     {
         session.Version = CurrentVersion;
         store.SaveSession(chatId, JsonSerializer.Serialize(session));
     }
 
-    public static void Clear(IGroceryStore store, long chatId)
+    public static void Clear(ISessionStore store, long chatId)
     {
         store.ClearSession(chatId);
     }
 
     public static bool TryStartModal(
-        IGroceryStore store,
+        ISessionStore store,
         long chatId,
         InteractionKind kind,
         out Session session)

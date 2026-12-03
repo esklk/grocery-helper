@@ -4,10 +4,10 @@ namespace GroceryHelper.Conversation;
 
 public sealed class BackupRunner
 {
-    private readonly IGroceryStore _store;
+    private readonly IDatabaseBackup _store;
     private readonly IMessenger _messenger;
 
-    public BackupRunner(IGroceryStore store, IMessenger messenger)
+    public BackupRunner(IDatabaseBackup store, IMessenger messenger)
     {
         _store = store;
         _messenger = messenger;

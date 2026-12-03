@@ -7,19 +7,21 @@ public sealed class CategoryOrderFlow
 {
     private const string MoveCategoryUpPrefix = "cu";
 
-    private readonly IGroceryStore _store;
+    private readonly ICategoryRepository _categories;
+    private readonly ISessionStore _sessions;
     private readonly IMessenger _messenger;
 
-    public CategoryOrderFlow(IGroceryStore store, IMessenger messenger)
+    public CategoryOrderFlow(ICategoryRepository categories, ISessionStore sessions, IMessenger messenger)
     {
-        _store = store;
+        _categories = categories;
+        _sessions = sessions;
         _messenger = messenger;
     }
 
     public async Task HandleCommandAsync(long chatId, CancellationToken ct = default)
     {
         if (!SessionStorage.TryStartModal(
-                _store,
+                _sessions,
                 chatId,
                 InteractionKind.CategoryOrder,
                 out var session))
@@ -32,7 +34,7 @@ public sealed class CategoryOrderFlow
             return;
         }
 
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
         await ShowCategoriesAsync(chatId, ct);
     }
 
@@ -48,21 +50,21 @@ public sealed class CategoryOrderFlow
             return false;
         }
 
-        var order = _store.GetCategoryOrder().ToList();
+        var order = _categories.GetCategoryOrder().ToList();
         if (!int.TryParse(argument, out var index) || index <= 0 || index >= order.Count)
         {
             return true;
         }
 
         (order[index - 1], order[index]) = (order[index], order[index - 1]);
-        _store.SetCategoryOrder(order);
+        _categories.SetCategoryOrder(order);
         await ShowCategoriesAsync(chatId, ct, messageId);
         return true;
     }
 
     private async Task ShowCategoriesAsync(long chatId, CancellationToken ct, int? messageId = null)
     {
-        var order = _store.GetCategoryOrder();
+        var order = _categories.GetCategoryOrder();
         const string body = "Порядок категорий (как вы идёте по магазину). Нажмите на категорию, чтобы поднять её выше:";
         var buttons = order
             .Select((name, index) => (name, index))

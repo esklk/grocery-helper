@@ -8,7 +8,7 @@ public sealed class AdminListPresenter<T>
 {
     private const int PageSize = 20;
 
-    private readonly IGroceryStore _store;
+    private readonly ISessionStore _sessions;
     private readonly IMessenger _messenger;
     private readonly AdminListDefinition<T> _definition;
     private readonly Func<string?, IReadOnlyList<T>> _find;
@@ -16,14 +16,14 @@ public sealed class AdminListPresenter<T>
     private readonly Func<T, string> _label;
 
     public AdminListPresenter(
-        IGroceryStore store,
+        ISessionStore sessions,
         IMessenger messenger,
         AdminListDefinition<T> definition,
         Func<string?, IReadOnlyList<T>> find,
         Func<T, long> id,
         Func<T, string> label)
     {
-        _store = store;
+        _sessions = sessions;
         _messenger = messenger;
         _definition = definition;
         _find = find;
@@ -44,12 +44,12 @@ public sealed class AdminListPresenter<T>
         var items = _find(search);
         if (items.Count == 0 && messageId is null)
         {
-            var emptySession = SessionStorage.Load(_store, chatId);
+            var emptySession = SessionStorage.Load(_sessions, chatId);
             if (emptySession.AdminList?.Kind == _definition.Kind)
             {
                 emptySession.AdminList = null;
                 emptySession.ActiveInteraction = InteractionKind.None;
-                SessionStorage.Save(_store, chatId, emptySession);
+                SessionStorage.Save(_sessions, chatId, emptySession);
             }
 
             await _messenger.SendAsync(chatId, _definition.EmptyMessage, null, ct);
@@ -57,7 +57,7 @@ public sealed class AdminListPresenter<T>
         }
 
         var pageCount = Math.Max(1, (items.Count + PageSize - 1) / PageSize);
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
         if (messageId is null || session.AdminList?.MessageId != messageId)
         {
             session.AdminList = new AdminListState
@@ -95,13 +95,13 @@ public sealed class AdminListPresenter<T>
         if (messageId is { } id)
         {
             listState.MessageId = id;
-            SessionStorage.Save(_store, chatId, session);
+            SessionStorage.Save(_sessions, chatId, session);
             await _messenger.EditMessageAsync(chatId, id, html, keyboard, ct);
         }
         else
         {
             listState.MessageId = await _messenger.SendAsync(chatId, html, keyboard, ct);
-            SessionStorage.Save(_store, chatId, session);
+            SessionStorage.Save(_sessions, chatId, session);
         }
     }
 
@@ -112,7 +112,7 @@ public sealed class AdminListPresenter<T>
         CancellationToken ct)
     {
         var parts = argument.Split(':');
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
         var listState = session.AdminList;
         if (parts.Length != 2 || messageId is null || listState?.MessageId != messageId ||
             listState.Kind != _definition.Kind || listState.Token != parts[0] ||

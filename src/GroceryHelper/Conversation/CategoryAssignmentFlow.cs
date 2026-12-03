@@ -8,7 +8,9 @@ namespace GroceryHelper.Conversation;
 
 public sealed class CategoryAssignmentFlow
 {
-    private readonly IGroceryStore _store;
+    private readonly IProductRepository _products;
+    private readonly ICategoryRepository _categories;
+    private readonly ISessionStore _sessions;
     private readonly IMessenger _messenger;
     private readonly ILlmClient _llm;
     private readonly Func<
@@ -18,12 +20,16 @@ public sealed class CategoryAssignmentFlow
         Task<string?>> _withTyping;
 
     public CategoryAssignmentFlow(
-        IGroceryStore store,
+        IProductRepository products,
+        ICategoryRepository categories,
+        ISessionStore sessions,
         IMessenger messenger,
         ILlmClient llm,
         Func<long, Func<CancellationToken, Task<string?>>, CancellationToken, Task<string?>> withTyping)
     {
-        _store = store;
+        _products = products;
+        _categories = categories;
+        _sessions = sessions;
         _messenger = messenger;
         _llm = llm;
         _withTyping = withTyping;
@@ -32,7 +38,7 @@ public sealed class CategoryAssignmentFlow
     public List<string> CollectUnknownProducts(IEnumerable<Ingredient> ingredients)
         => ingredients
             .Select(ingredient => ingredient.Product)
-            .Where(product => _store.GetProductCategory(product) is null)
+            .Where(product => _products.GetProductCategory(product) is null)
             .GroupBy(TextNormalizer.Normalize)
             .Select(group => group.First())
             .ToList();
@@ -42,7 +48,7 @@ public sealed class CategoryAssignmentFlow
         PlanningState planning,
         CancellationToken ct)
     {
-        var categories = _store.GetCategoryOrder();
+        var categories = _categories.GetCategoryOrder();
         var suggested = await _llm.SuggestCategoriesAsync(planning.PendingProducts, categories, ct);
         var assignments = NormalizeCategoryAssignments(planning.PendingProducts, categories, suggested);
         if (assignments is null)
@@ -50,7 +56,7 @@ public sealed class CategoryAssignmentFlow
             return;
         }
 
-        _store.SetProductCategories(assignments);
+        _products.SetProductCategories(assignments);
         planning.PendingProducts.Clear();
         var summary = string.Join(
             "\n",
@@ -67,7 +73,7 @@ public sealed class CategoryAssignmentFlow
     {
         var planning = session.Planning!;
         var product = planning.PendingProducts[0];
-        var order = _store.GetCategoryOrder();
+        var order = _categories.GetCategoryOrder();
         var suggested = await _withTyping(
             chatId,
             token => _llm.SuggestCategoryAsync(product, order, token),
@@ -76,7 +82,7 @@ public sealed class CategoryAssignmentFlow
         session.ActiveInteraction = InteractionKind.AwaitingCategory;
         session.CategorySelection ??= new CategorySelectionState();
         session.CategorySelection.Product = product;
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
 
         var buttons = order
             .Select((name, index) => (name, index))
@@ -93,20 +99,20 @@ public sealed class CategoryAssignmentFlow
         else
         {
             session.CategorySelection.PromptMessageId = await _messenger.SendAsync(chatId, text, keyboard, ct);
-            SessionStorage.Save(_store, chatId, session);
+            SessionStorage.Save(_sessions, chatId, session);
         }
     }
 
     public bool TryApplyCategory(Session session, string argument)
     {
-        var order = _store.GetCategoryOrder();
+        var order = _categories.GetCategoryOrder();
         if (!int.TryParse(argument, out var index) || index < 0 || index >= order.Count ||
             session.Planning is not { PendingProducts.Count: > 0 } planning)
         {
             return false;
         }
 
-        _store.SetProductCategory(planning.PendingProducts[0], order[index]);
+        _products.SetProductCategory(planning.PendingProducts[0], order[index]);
         planning.PendingProducts.RemoveAt(0);
         session.ActiveInteraction = InteractionKind.None;
         return true;

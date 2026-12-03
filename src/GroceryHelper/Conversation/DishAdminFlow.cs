@@ -17,16 +17,19 @@ public sealed class DishAdminFlow
     private const string DeletePrefix = "dx";
     private const string ListPagePrefix = "dp";
 
-    private readonly IGroceryStore _store;
+    private readonly IDishRepository _dishes;
+    private readonly ISessionStore _sessions;
     private readonly IMessenger _messenger;
     private readonly AdminListPresenter<DishSummary> _dishLists;
 
     public DishAdminFlow(
-        IGroceryStore store,
+        IDishRepository dishes,
+        ISessionStore sessions,
         IMessenger messenger,
         AdminListPresenter<DishSummary> dishLists)
     {
-        _store = store;
+        _dishes = dishes;
+        _sessions = sessions;
         _messenger = messenger;
         _dishLists = dishLists;
     }
@@ -34,7 +37,7 @@ public sealed class DishAdminFlow
     public async Task HandleCommandAsync(long chatId, string argument, CancellationToken ct = default)
     {
         if (!SessionStorage.TryStartModal(
-                _store,
+                _sessions,
                 chatId,
                 InteractionKind.AdminList,
                 out var session))
@@ -52,7 +55,7 @@ public sealed class DishAdminFlow
             Kind = AdminListKind.Dishes,
             Search = argument
         };
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
         await _dishLists.ShowAsync(chatId, argument, ct);
     }
 
@@ -62,7 +65,7 @@ public sealed class DishAdminFlow
         CancellationToken ct = default,
         int? messageId = null)
     {
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
         if (session.ActiveInteraction is not (InteractionKind.RenamingDish or InteractionKind.ChoosingDishName))
         {
             return false;
@@ -114,7 +117,7 @@ public sealed class DishAdminFlow
 
     private async Task ShowDishAsync(long chatId, string argument, CancellationToken ct, int? messageId = null)
     {
-        var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
+        var dish = long.TryParse(argument, out var id) ? _dishes.GetDish(id) : null;
         if (dish is null)
         {
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
@@ -135,7 +138,7 @@ public sealed class DishAdminFlow
 
     private async Task BeginEditAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
-        var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
+        var dish = long.TryParse(argument, out var id) ? _dishes.GetDish(id) : null;
         if (dish is null)
         {
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
@@ -143,7 +146,7 @@ public sealed class DishAdminFlow
         }
 
         if (!SessionStorage.TryStartModal(
-                _store,
+                _sessions,
                 chatId,
                 InteractionKind.EditingDish,
                 out var session))
@@ -164,7 +167,7 @@ public sealed class DishAdminFlow
         session.ProductRename = null;
         session.Planning = null;
         session.CategorySelection = null;
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
         var current = dish.Ingredients.Count == 0
             ? ""
             : $"\n<pre>{Esc(IngredientTextParser.Format(dish.Ingredients))}</pre>";
@@ -181,7 +184,7 @@ public sealed class DishAdminFlow
         int? messageId,
         CancellationToken ct)
     {
-        var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
+        var dish = long.TryParse(argument, out var id) ? _dishes.GetDish(id) : null;
         if (dish is null)
         {
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
@@ -189,7 +192,7 @@ public sealed class DishAdminFlow
         }
 
         if (!SessionStorage.TryStartModal(
-                _store,
+                _sessions,
                 chatId,
                 InteractionKind.RenamingDish,
                 out var session))
@@ -208,16 +211,16 @@ public sealed class DishAdminFlow
         {
             DishId = id,
             Token = Guid.NewGuid().ToString("N")[..12],
-            Aliases = _store.GetDishAliases(id).ToList()
+            Aliases = _dishes.GetDishAliases(id).ToList()
         };
         session.AdminList = null;
         session.DishEdit = null;
         session.ProductRename = null;
         session.Planning = null;
         session.CategorySelection = null;
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
         session.DishRename!.PromptMessageId = await ShowRenameOptionsAsync(chatId, dish, session, null, ct);
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
     }
 
     private async Task<int> ShowRenameOptionsAsync(
@@ -267,7 +270,7 @@ public sealed class DishAdminFlow
         CancellationToken ct)
     {
         var parts = argument.Split(':');
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
         if (parts.Length != 3 ||
             !long.TryParse(parts[0], out var dishId) ||
             !int.TryParse(parts[2], out var aliasIndex) ||
@@ -281,16 +284,16 @@ public sealed class DishAdminFlow
             return;
         }
 
-        var dish = _store.GetDish(dishId);
+        var dish = _dishes.GetDish(dishId);
         if (dish is null)
         {
-            SessionStorage.Clear(_store, chatId);
+            SessionStorage.Clear(_sessions, chatId);
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
             return;
         }
 
         var alias = session.DishRename!.Aliases[aliasIndex];
-        if (!_store.TryRenameDish(dishId, alias.DisplayName))
+        if (!_dishes.TryRenameDish(dishId, alias.DisplayName))
         {
             await _messenger.SendAsync(chatId, "Это название уже используется другим блюдом.", null, ct);
             return;
@@ -306,7 +309,7 @@ public sealed class DishAdminFlow
         CancellationToken ct)
     {
         var parts = argument.Split(':');
-        var session = SessionStorage.Load(_store, chatId);
+        var session = SessionStorage.Load(_sessions, chatId);
         if (parts.Length != 3 ||
             !long.TryParse(parts[0], out var dishId) ||
             !int.TryParse(parts[2], out var page) ||
@@ -318,10 +321,10 @@ public sealed class DishAdminFlow
 
         var rename = session.DishRename!;
         var pageCount = Math.Max(1, (rename.Aliases.Count + RenameAliasPageSize - 1) / RenameAliasPageSize);
-        var dish = _store.GetDish(dishId);
+        var dish = _dishes.GetDish(dishId);
         if (dish is null)
         {
-            SessionStorage.Clear(_store, chatId);
+            SessionStorage.Clear(_sessions, chatId);
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
             return;
         }
@@ -333,7 +336,7 @@ public sealed class DishAdminFlow
         }
 
         rename.AliasPage = page;
-        SessionStorage.Save(_store, chatId, session);
+        SessionStorage.Save(_sessions, chatId, session);
         await ShowRenameOptionsAsync(chatId, dish, session, messageId, ct);
     }
 
@@ -343,9 +346,9 @@ public sealed class DishAdminFlow
         string text,
         CancellationToken ct)
     {
-        if (session.DishRename is not { } rename || _store.GetDish(rename.DishId) is null)
+        if (session.DishRename is not { } rename || _dishes.GetDish(rename.DishId) is null)
         {
-            SessionStorage.Clear(_store, chatId);
+            SessionStorage.Clear(_sessions, chatId);
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
             return;
         }
@@ -357,7 +360,7 @@ public sealed class DishAdminFlow
             return;
         }
 
-        if (!_store.TryRenameDish(rename.DishId, name))
+        if (!_dishes.TryRenameDish(rename.DishId, name))
         {
             await _messenger.SendAsync(chatId, "Это название уже используется другим блюдом. Введите другое.", null, ct);
             return;
@@ -372,9 +375,9 @@ public sealed class DishAdminFlow
         int? messageId,
         CancellationToken ct)
     {
-        SessionStorage.Clear(_store, chatId);
+        SessionStorage.Clear(_sessions, chatId);
         await DeleteMessageIfKnownAsync(chatId, messageId, ct);
-        var dish = _store.GetDish(dishId);
+        var dish = _dishes.GetDish(dishId);
         if (dish is null)
         {
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
@@ -400,7 +403,7 @@ public sealed class DishAdminFlow
         var body = dish.Ingredients.Count == 0
             ? "(продуктов нет)"
             : IngredientTextParser.Format(dish.Ingredients);
-        var aliases = _store.GetDishAliases(dish.Id).Select(alias => alias.DisplayName).ToList();
+        var aliases = _dishes.GetDishAliases(dish.Id).Select(alias => alias.DisplayName).ToList();
         var aliasLine = aliases.Count == 0
             ? "Алиасы: нет."
             : $"Алиасы: {Esc(string.Join(", ", aliases))}.";
@@ -411,7 +414,7 @@ public sealed class DishAdminFlow
 
     private async Task AskDeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
-        var dish = long.TryParse(argument, out var id) ? _store.GetDish(id) : null;
+        var dish = long.TryParse(argument, out var id) ? _dishes.GetDish(id) : null;
         if (dish is null)
         {
             await _messenger.SendAsync(chatId, "Блюдо не найдено.", null, ct);
@@ -428,9 +431,9 @@ public sealed class DishAdminFlow
 
     private async Task DeleteAsync(long chatId, string argument, int? messageId, CancellationToken ct)
     {
-        if (long.TryParse(argument, out var id) && _store.GetDish(id) is { } dish)
+        if (long.TryParse(argument, out var id) && _dishes.GetDish(id) is { } dish)
         {
-            _store.DeleteDish(id);
+            _dishes.DeleteDish(id);
             await DeleteMessageIfKnownAsync(chatId, messageId, ct);
             await _messenger.SendAsync(chatId, $"Блюдо <b>{Esc(dish.Name)}</b> удалено.", null, ct);
         }

@@ -12,9 +12,9 @@ public enum ChecklistActionResult
 
 public sealed class ShoppingChecklistService
 {
-    private readonly IGroceryStore _store;
+    private readonly IChecklistStore _store;
 
-    public ShoppingChecklistService(IGroceryStore store)
+    public ShoppingChecklistService(IChecklistStore store)
     {
         _store = store;
     }

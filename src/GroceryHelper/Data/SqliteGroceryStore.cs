@@ -4,7 +4,17 @@ using Microsoft.Data.Sqlite;
 
 namespace GroceryHelper.Data;
 
-public sealed class SqliteGroceryStore : IGroceryStore, IDisposable
+public sealed class SqliteGroceryStore :
+    IDishRepository,
+    IProductRepository,
+    ICategoryRepository,
+    ISettingsStore,
+    ISessionStore,
+    IChecklistStore,
+    IAuthorizationStore,
+    IUpdateReceiptStore,
+    IDatabaseBackup,
+    IDisposable
 {
     private readonly SqliteConnection _db;
     private readonly object _gate = new();

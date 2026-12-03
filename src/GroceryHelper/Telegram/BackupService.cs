@@ -11,16 +11,19 @@ public sealed class BackupService : BackgroundService
     private const string LastBackupKey = "last_backup_utc";
     private static readonly TimeSpan Interval = TimeSpan.FromDays(7);
 
-    private readonly IGroceryStore _store;
+    private readonly ISettingsStore _settings;
+    private readonly IAuthorizationStore _authorization;
     private readonly BackupRunner _runner;
     private readonly ILogger<BackupService> _log;
 
     public BackupService(
-        IGroceryStore store,
+        ISettingsStore settings,
+        IAuthorizationStore authorization,
         BackupRunner runner,
         ILogger<BackupService> log)
     {
-        _store = store;
+        _settings = settings;
+        _authorization = authorization;
         _runner = runner;
         _log = log;
     }
@@ -52,11 +55,11 @@ public sealed class BackupService : BackgroundService
     private async Task TickAsync(CancellationToken ct)
     {
         var now = DateTime.UtcNow;
-        var raw = _store.GetSetting(LastBackupKey);
+        var raw = _settings.GetSetting(LastBackupKey);
         if (raw is null ||
             !DateTime.TryParse(raw, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var last))
         {
-            _store.SetSetting(LastBackupKey, now.ToString("O", CultureInfo.InvariantCulture));
+            _settings.SetSetting(LastBackupKey, now.ToString("O", CultureInfo.InvariantCulture));
             return;
         }
 
@@ -65,7 +68,7 @@ public sealed class BackupService : BackgroundService
             return;
         }
 
-        foreach (var id in _store.GetAuthorizedUsers())
+        foreach (var id in _authorization.GetAuthorizedUsers())
         {
             try
             {
@@ -77,6 +80,6 @@ public sealed class BackupService : BackgroundService
             }
         }
 
-        _store.SetSetting(LastBackupKey, now.ToString("O", CultureInfo.InvariantCulture));
+        _settings.SetSetting(LastBackupKey, now.ToString("O", CultureInfo.InvariantCulture));
     }
 }

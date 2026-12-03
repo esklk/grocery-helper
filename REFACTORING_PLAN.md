@@ -56,7 +56,7 @@ src/ # Production projects
         ShoppingItem.cs
         ShoppingList.cs
         Source.cs
-      Services/ # Shopping-list construction and formatting
+      Services/ # Shopping-list construction and plain item formatting
         ShoppingListAccumulator.cs
         ShoppingListBuilder.cs
         ShoppingListFormatter.cs
@@ -125,9 +125,10 @@ src/ # Production projects
         ChecklistPageView.cs
         ShoppingChecklist.cs
         ShoppingChecklistItem.cs
-      Services/ # Checklist behavior and rendering
+      Services/ # Checklist behavior, Telegram rendering, and message formatting
         ShoppingChecklistRenderer.cs
         ShoppingChecklistService.cs
+        TelegramShoppingListFormatter.cs
 tests/ # Automated test projects
   GroceryHelper.Core.Tests/ # Tests for reusable core behavior
     GroceryHelper.Core.Tests.csproj
@@ -144,15 +145,17 @@ tests/ # Automated test projects
     Llm/ # LLM client and response parsing tests
       LlmResponseParserTests.cs
       OpenAiCompatibleLlmClientTests.cs
-    FakeLlm.cs
   GroceryHelper.Telegram.Tests/ # Tests for Telegram-facing behavior
     GroceryHelper.Telegram.Tests.csproj
-    Conversation/ # Command and conversation flow tests
+    Conversation/ # Command, conversation, and Telegram-message tests
+      CallbackDataParserTests.cs
       CommandHandlerTests.cs
       ConversationEngineTests.cs
       PinEnrollmentHandlerTests.cs
       ShoppingChecklistServiceTests.cs
+      TelegramShoppingListFormatterTests.cs
     Support/ # Telegram test doubles and captured messages
+      FakeLlm.cs
       FakeMessenger.cs
       Sent.cs
       SentFile.cs
@@ -230,6 +233,9 @@ Do not add `GroceryHelper.RestApi` in this refactor.
 - Keep one type per source file and name the file after the type. This
   includes splitting `CallbackData.TryParse` into the `CallbackDataParser`
   service while keeping `CallbackData` as a messaging model.
+- Keep Telegram HTML escaping and message-size chunking in
+  `TelegramShoppingListFormatter`; Core's `ShoppingListFormatter` only formats
+  reusable, plain shopping-list items.
 - Preserve the tree's specific placements: `LlmOptions` is a model directly
   under `Core/Llm`, other LLM types are services under `Core/Llm/Services`,
   `PlannedLine` is session/planning data, and session state types go under
@@ -257,8 +263,8 @@ Do not add `GroceryHelper.RestApi` in this refactor.
 - README content is English and retains all existing operational guidance.
 - The solution contains the Core library and Telegram executable with only
   Telegram depending on Core.
-- Models are anemic and all C# types are in dedicated, correctly named files
-  beneath `Models` or `Services` (including subfolders).
+- Models are anemic, all C# types have dedicated, correctly named files, and
+  subject folders use `Models`/`Services` subfolders where appropriate.
 - Tests, CI, Docker, and deployment workflows use the new project layout and
   pass their relevant checks.
 - Core can be referenced by a future REST API without bringing in Telegram

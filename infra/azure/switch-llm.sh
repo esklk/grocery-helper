@@ -26,40 +26,86 @@ case "$provider" in
     ;;
 esac
 
-current_url="$(az containerapp show \
-  --name "$app_name" \
-  --resource-group "$resource_group" \
-  --query "properties.template.containers[0].env[?name=='Llm__Url'].value | [0]" \
-  --output tsv)"
-current_model="$(az containerapp show \
-  --name "$app_name" \
-  --resource-group "$resource_group" \
-  --query "properties.template.containers[0].env[?name=='Llm__Model'].value | [0]" \
-  --output tsv)"
-current_api_key_header="$(az containerapp show \
-  --name "$app_name" \
-  --resource-group "$resource_group" \
-  --query "properties.template.containers[0].env[?name=='Llm__ApiKeyHeader'].value | [0]" \
-  --output tsv)"
-current_api_key_secret="$(az containerapp show \
-  --name "$app_name" \
-  --resource-group "$resource_group" \
-  --query "properties.template.containers[0].env[?name=='Llm__ApiKey'].secretRef | [0]" \
-  --output tsv)"
 is_unset() {
   [[ -z "$1" || "$1" == 'None' ]]
 }
 
-if [[ "$provider" == 'Disabled' ]]; then
-  if is_unset "$current_url" && is_unset "$current_model" &&
-    is_unset "$current_api_key_header" && is_unset "$current_api_key_secret"; then
+mapfile -t previous_revisions < <(az containerapp revision list \
+  --name "$app_name" \
+  --resource-group "$resource_group" \
+  --query "[?properties.active].name" \
+  --output tsv)
+if (( ${#previous_revisions[@]} == 0 )); then
+  echo "No active revision found for $app_name; refusing to switch providers." >&2
+  exit 1
+fi
+
+revision_matches_provider() {
+  local revision="$1"
+  local revision_url revision_model revision_api_key_header revision_api_key_secret
+
+  revision_url="$(az containerapp revision show \
+    --name "$app_name" \
+    --resource-group "$resource_group" \
+    --revision "$revision" \
+    --query "properties.template.containers[0].env[?name=='Llm__Url'].value | [0]" \
+    --output tsv)" || {
+    echo "Could not read the configuration for active revision $revision." >&2
+    exit 1
+  }
+  revision_model="$(az containerapp revision show \
+    --name "$app_name" \
+    --resource-group "$resource_group" \
+    --revision "$revision" \
+    --query "properties.template.containers[0].env[?name=='Llm__Model'].value | [0]" \
+    --output tsv)" || {
+    echo "Could not read the configuration for active revision $revision." >&2
+    exit 1
+  }
+  revision_api_key_header="$(az containerapp revision show \
+    --name "$app_name" \
+    --resource-group "$resource_group" \
+    --revision "$revision" \
+    --query "properties.template.containers[0].env[?name=='Llm__ApiKeyHeader'].value | [0]" \
+    --output tsv)" || {
+    echo "Could not read the configuration for active revision $revision." >&2
+    exit 1
+  }
+  revision_api_key_secret="$(az containerapp revision show \
+    --name "$app_name" \
+    --resource-group "$resource_group" \
+    --revision "$revision" \
+    --query "properties.template.containers[0].env[?name=='Llm__ApiKey'].secretRef | [0]" \
+    --output tsv)" || {
+    echo "Could not read the configuration for active revision $revision." >&2
+    exit 1
+  }
+
+  if [[ "$provider" == 'Disabled' ]]; then
+    is_unset "$revision_url" && is_unset "$revision_model" &&
+      is_unset "$revision_api_key_header" && is_unset "$revision_api_key_secret"
+  else
+    [[ "$revision_url" == "$llm_url" && "$revision_model" == "$llm_model" &&
+      "$revision_api_key_header" == 'Authorization' && "$revision_api_key_secret" == "$app_secret_name" ]]
+  fi
+}
+
+active_revisions_match_provider() {
+  local revision
+  for revision in "${previous_revisions[@]}"; do
+    revision_matches_provider "$revision" || return 1
+  done
+  return 0
+}
+
+if active_revisions_match_provider; then
+  if [[ "$provider" == 'Disabled' ]]; then
     echo "Production LLM is already disabled."
     exit 0
+  else
+    echo "Production LLM is already set to $provider."
+    exit 0
   fi
-elif [[ "$current_url" == "$llm_url" && "$current_model" == "$llm_model" &&
-  "$current_api_key_header" == 'Authorization' && "$current_api_key_secret" == "$app_secret_name" ]]; then
-  echo "Production LLM is already set to $provider."
-  exit 0
 fi
 
 if [[ "$provider" != 'Disabled' ]]; then
@@ -93,16 +139,6 @@ if [[ "$provider" != 'Disabled' ]]; then
     --secrets "${app_secret_name}=keyvaultref:${key_vault_uri}/secrets/${api_key_secret_name},identityref:${key_vault_identity}" \
     --only-show-errors \
     --output none
-fi
-
-mapfile -t previous_revisions < <(az containerapp revision list \
-  --name "$app_name" \
-  --resource-group "$resource_group" \
-  --query "[?properties.active].name" \
-  --output tsv)
-if (( ${#previous_revisions[@]} == 0 )); then
-  echo "No active revision found for $app_name; refusing to switch providers." >&2
-  exit 1
 fi
 
 is_previous_revision() {

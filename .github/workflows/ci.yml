@@ -10,6 +10,20 @@ permissions:
   contents: read
 
 jobs:
+  pr-title:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate pull request title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          pattern='^(feat|fix|refactor|perf|docs|test|build|ci|chore|style|revert)(\([[:alnum:]._/-]+\))?(!)?: .+$'
+          if [[ ! "$PR_TITLE" =~ $pattern ]]; then
+            echo "PR title must use Conventional Commits, for example 'feat: add shopping list export' or 'fix(parser): handle empty input'." >&2
+            exit 1
+          fi
+
   test:
     runs-on: ubuntu-latest
     steps:

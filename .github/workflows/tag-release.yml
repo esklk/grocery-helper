@@ -1,0 +1,96 @@
+name: Create release tag
+run-name: Create release tag from main
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Compute next version
+        id: version
+        shell: bash
+        run: |
+          latest_tag="$(git tag --merged "$GITHUB_SHA" --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-version:refname | head -n 1)"
+          latest="${latest_tag:-v0.0.0}"
+          IFS=. read -r major minor patch <<< "${latest#v}"
+
+          if [[ -n "$latest_tag" ]]; then
+            mapfile -t commits < <(git rev-list --reverse "${latest_tag}..${GITHUB_SHA}")
+          else
+            mapfile -t commits < <(git rev-list --reverse "$GITHUB_SHA")
+          fi
+
+          if (( ${#commits[@]} == 0 )); then
+            echo "No commits since ${latest_tag:-the beginning of history}; skipping release."
+            exit 0
+          fi
+
+          bump=patch
+          breaking_subject='^[[:alnum:]_-]+(\([^)]*\))?!:'
+          feature_subject='^feat(\([^)]*\))?:'
+          for commit in "${commits[@]}"; do
+            subject="$(git show -s --format=%s "$commit")"
+            body="$(git show -s --format=%b "$commit")"
+
+            if [[ "$subject" =~ $breaking_subject ]] ||
+              [[ "$body" == *"BREAKING CHANGE:"* || "$body" == *"BREAKING-CHANGE:"* ]]; then
+              bump=major
+              break
+            elif [[ "$subject" =~ $feature_subject ]]; then
+              bump=minor
+            fi
+          done
+
+          case "$bump" in
+            major) major=$((major + 1)); minor=0; patch=0 ;;
+            minor) minor=$((minor + 1)); patch=0 ;;
+            patch) patch=$((patch + 1)) ;;
+          esac
+
+          version="${major}.${minor}.${patch}"
+          tag="v${version}"
+          echo "Previous: ${latest}; bump: ${bump}; next: ${tag}"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up .NET
+        if: steps.version.outputs.version != ''
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Run tests
+        if: steps.version.outputs.version != ''
+        run: dotnet test GroceryHelper.sln --configuration Release
+
+      - name: Create tag and start release workflow
+        if: steps.version.outputs.version != ''
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git tag -a "$TAG" "$GITHUB_SHA" -m "$TAG"
+          git push origin "$TAG"
+          gh workflow run release.yml --ref main -f version="$VERSION"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}

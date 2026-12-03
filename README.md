@@ -167,19 +167,32 @@ non-secret values with `gh`. It does not create a client secret.
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `CI` | Every push to `main` and every pull request | Runs unit tests and builds a Docker image without publishing it |
-| `Release` | Manual: Actions → `Release` → Run workflow (only on `main`) | Releases a new version and optionally deploys it |
+| `CI` | Every push to `main` and every pull request | Checks PR title format, runs unit tests and builds a Docker image without publishing it |
+| `Create release tag` | Every push to `main` | Tests the code, infers the next version from commits since the latest release tag, creates a `vX.Y.Z` tag, and starts `Publish release` |
+| `Publish release` | Dispatched by `Create release tag` for the new tag | Builds and publishes the versioned image, creates a GitHub Release, and deploys that version to Azure |
 | `Deploy specific version` | Manual: Actions → `Deploy specific version` → Run workflow (only on `main`) | Deploys an already released version for rollback or redeployment |
 
-**Release.** In `Release`, choose a `bump` (`patch`, `minor`, or `major`) and
-whether to `deploy` (enabled by default). The workflow reads the latest
-`vX.Y.Z` Git tag (or starts from `v0.0.0` if there are no tags), increments the
-selected version component, runs tests, and builds an image with `VERSION`
-embedded in the application build version. It publishes the image to ACR as
-`grocery-helper:X.Y.Z` and `grocery-helper:latest`; only then does it create
-the `vX.Y.Z` Git tag and GitHub Release with generated notes, so a failed
-build does not leave a tag behind. If `deploy` is enabled, the next job
-deploys that exact version. Disable `deploy` to publish a release only.
+**Automatic versioning.** The version is based on commits since the latest
+reachable `vX.Y.Z` tag. A `feat:` or `feat(scope):` commit increments the
+minor version; a `!` before the colon or a `BREAKING CHANGE:` footer
+increments the major version; all other commits increment the patch version.
+If several commits are included in one push, the highest applicable bump wins.
+Commits without a Conventional Commit prefix still produce a patch release.
+
+The `CI` workflow checks pull request titles against the Conventional Commits
+format. For squash merges, set the repository's default squash commit message
+to the pull request title and require the `CI / pr-title` status check in the
+`main` branch ruleset. Then the validated PR title becomes the commit subject
+used to select the version bump.
+
+`Create release tag` runs tests before creating the tag. Since GitHub does not
+start a new workflow for a tag pushed with the standard `GITHUB_TOKEN`, it
+explicitly dispatches `Publish release` on `main` with the version. The
+workflow checks out and validates the tagged commit while keeping the `main`
+OIDC identity used for Azure authentication. Its run is named with the
+version, builds the image with `VERSION` embedded in the application, publishes
+`grocery-helper:X.Y.Z` and `grocery-helper:latest` to ACR, creates a GitHub
+Release with generated notes, then deploys that exact version.
 
 **Rollback.** In `Deploy specific version`, enter a `version` in `1.2.3`
 format. The workflow checks that the image exists in ACR and deploys it.

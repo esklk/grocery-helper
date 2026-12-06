@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version to deploy, e.g. 1.2.3 (must already exist in ACR).
+        description: Version to deploy, e.g. 1.2.3 (must already exist in GHCR).
         required: true
         type: string
 
@@ -45,20 +45,16 @@ jobs:
       - name: Install Container Apps CLI extension
         run: az extension add --name containerapp --upgrade
 
-      - name: Verify the image exists
-        run: |
-          az acr repository show \
-            --name "$AZURE_ACR_NAME" \
-            --image "grocery-helper:${VERSION}" \
-            --output none || { echo "Image grocery-helper:${VERSION} not found in ACR." >&2; exit 1; }
+      - name: Verify the public image exists
+        run: docker pull "$IMAGE_REPOSITORY:$VERSION"
         env:
-          AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
+          IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}
           VERSION: ${{ inputs.version }}
 
       - name: Deploy image
         run: bash infra/azure/deploy.sh
         env:
-          AZURE_ACR_NAME: ${{ vars.AZURE_ACR_NAME }}
           AZURE_CONTAINER_APP_NAME: ${{ vars.AZURE_CONTAINER_APP_NAME }}
           AZURE_RESOURCE_GROUP: ${{ vars.AZURE_RESOURCE_GROUP }}
+          IMAGE_REPOSITORY: ghcr.io/${{ github.repository }}
           IMAGE_TAG: ${{ inputs.version }}

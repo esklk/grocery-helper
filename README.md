@@ -67,17 +67,20 @@ and environment variables.
 ## Azure
 
 The application uses Telegram long polling and does not open an HTTP port, so
-it runs as a worker in Azure Container Apps without ingress. ACR stores Docker
-images; Azure Files is mounted at `/data` to preserve SQLite data across
-restarts. A single replica is used to avoid running multiple pollers. During
-deployment, the workflow first deactivates the previous revision and then
-starts the new one; polling is briefly paused.
+it runs as a worker in Azure Container Apps without ingress. Public GHCR
+packages store Docker images without registry storage or transfer charges;
+Azure Files is mounted at `/data` to preserve SQLite data across restarts. A
+single replica is used to avoid running multiple pollers. During deployment,
+the workflow first deactivates the previous revision and then starts the new
+one; polling is briefly paused.
 
-Initial resource creation requires Azure CLI, a selected subscription, and
-permissions to create resources and role assignments. The script registers
-the required Azure resource providers, creates a resource group, ACR, storage
-account, Container Apps environment, Log Analytics workspace, and initial
-image. Container Apps sends container stdout/stderr and system logs to Log
+Initial resource creation requires Azure CLI, Docker, a selected subscription,
+a public GHCR image tag, and permissions to create resources and role
+assignments. The script verifies the image can be pulled anonymously, registers
+the required Azure resource providers,
+creates a resource group, storage account, Container Apps environment, Log
+Analytics workspace, and Container App. Container Apps sends container
+stdout/stderr and system logs to Log
 Analytics. Find them in the Azure portal under **Logs** in the workspace
 (tables `ContainerAppConsoleLogs_CL` and `ContainerAppSystemLogs_CL`). Log
 retention is set to 30 days. Azure Monitor is the monitoring service, and Log
@@ -117,6 +120,8 @@ export AZURE_LOCATION='westeurope'
 export AZURE_KEY_VAULT_NAME='your-existing-vault-name'
 # Optional; defaults to AZURE_RESOURCE_GROUP.
 export AZURE_KEY_VAULT_RESOURCE_GROUP="$AZURE_RESOURCE_GROUP"
+# Use a version already published as a public package in GHCR.
+export IMAGE_TAG='1.2.3'
 # The LLM is disabled by default. To enable Gemini or Groq, choose one:
 # export LLM_PROVIDER='Gemini'
 # export LLM_PROVIDER='Groq'
@@ -160,8 +165,35 @@ bash infra/azure/configure-github-oidc.sh
 ```
 
 The script creates a federated credential for `main` only, grants permission
-to push to ACR and update the Container App, then writes the required
-non-secret values with `gh`. It does not create a client secret.
+to update the Container App, then writes the required non-secret values with
+`gh`. GitHub Actions uses its repository-scoped token to publish to GHCR; the
+Container App pulls the public image anonymously. It does not create a client
+secret.
+
+**Make the GHCR package public.** The first image published by GitHub Actions
+is private by default. After that first publish, open the repository's
+`grocery-helper` package in GitHub, choose **Package settings**, and change
+visibility to **Public**. Azure Container Apps cannot pull it anonymously
+until this is done. The image is public and anyone can download it; do not put
+secrets in the image. On an existing deployment, the release workflow's first
+GHCR deployment check will fail safely before changing Azure; after making the
+package public, run **Deploy specific version** to finish the migration.
+
+**Migrating an existing ACR deployment.** Publish an image to GHCR, make its
+package public as above, and run **Deploy specific version** for that version.
+The workflow checks that the image can be pulled anonymously before changing
+the app. Confirm that the new Container App revision is running, then remove
+the old ACR to stop its charges:
+
+```bash
+az acr list --resource-group "$AZURE_RESOURCE_GROUP" --query '[].name' --output tsv
+az acr delete --name '<old-acr-name>' --resource-group "$AZURE_RESOURCE_GROUP"
+```
+
+The Bicep template no longer creates ACR, but Azure incremental deployments do
+not delete resources omitted from the template. Keep the old registry until the
+GHCR revision is confirmed running; deleting ACR earlier can prevent rollback
+to revisions that still reference its images.
 
 ### CI/CD
 
@@ -191,12 +223,13 @@ explicitly dispatches `Publish release` on `main` with the version. The
 workflow checks out and validates the tagged commit while keeping the `main`
 OIDC identity used for Azure authentication. Its run is named with the
 version, builds the image with `VERSION` embedded in the application, publishes
-`grocery-helper:X.Y.Z` and `grocery-helper:latest` to ACR, creates a GitHub
+`ghcr.io/esklk/grocery-helper:X.Y.Z` and
+`ghcr.io/esklk/grocery-helper:latest`, creates a GitHub
 Release with generated notes, then deploys that exact version.
 
 **Rollback.** In `Deploy specific version`, enter a `version` in `1.2.3`
-format. The workflow checks that the image exists in ACR and deploys it.
-Deployments always use an explicit version tag, never `latest`.
+format. The workflow checks that the public GHCR image can be pulled and
+deploys it. Deployments always use an explicit version tag, never `latest`.
 
 Both deployment workflows use `infra/azure/deploy.sh` and the shared
 `azure-production` concurrency lock, so they cannot overlap. During a

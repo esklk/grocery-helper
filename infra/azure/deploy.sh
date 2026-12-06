@@ -3,9 +3,9 @@ set -euo pipefail
 
 resource_group="${AZURE_RESOURCE_GROUP:?Missing AZURE_RESOURCE_GROUP}"
 app_name="${AZURE_CONTAINER_APP_NAME:?Missing AZURE_CONTAINER_APP_NAME}"
-acr_name="${AZURE_ACR_NAME:?Missing AZURE_ACR_NAME}"
+image_repository="${IMAGE_REPOSITORY:?Missing IMAGE_REPOSITORY}"
 image_tag="${IMAGE_TAG:?Missing IMAGE_TAG}"
-image="${acr_name}.azurecr.io/grocery-helper:${image_tag}"
+image="${image_repository}:${image_tag}"
 
 mapfile -t previous_revisions < <(az containerapp revision list \
   --name "$app_name" \

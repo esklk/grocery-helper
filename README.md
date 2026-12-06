@@ -173,11 +173,21 @@ non-secret values with `gh`. It does not create a client secret.
 | `Deploy specific version` | Manual: Actions → `Deploy specific version` → Run workflow (only on `main`) | Deploys an already released version for rollback or redeployment |
 
 **Automatic versioning.** The version is based on commits since the latest
-reachable `vX.Y.Z` tag. A `feat:` or `feat(scope):` commit increments the
-minor version; a `!` before the colon or a `BREAKING CHANGE:` footer
-increments the major version; all other commits increment the patch version.
-If several commits are included in one push, the highest applicable bump wins.
-Commits without a Conventional Commit prefix still produce a patch release.
+reachable `vX.Y.Z` tag. Use these prefixes in the PR title (which becomes the
+squash commit subject):
+
+| Prefix | Version increment | Example |
+|---|---|---|
+| `feat` | Minor | `feat: add shopping list export` |
+| `fix` | Patch | `fix(parser): handle empty input` |
+| `refactor`, `perf`, `docs`, `test`, `build`, `ci`, `chore`, `style`, `revert` | Patch | `docs: explain release versioning` |
+| Any type with `!` before the colon | Major | `feat(api)!: change response format` |
+| Any type with a `BREAKING CHANGE:` or `BREAKING-CHANGE:` footer | Major | `refactor: replace storage API` |
+
+Scopes are optional, for example `feat(api): ...`. When several commits are
+included in one push, the highest applicable increment wins. Any other
+accepted Conventional Commit type—and commits without a recognized prefix—
+increments patch.
 
 The `CI` workflow checks pull request titles against the Conventional Commits
 format. For squash merges, set the repository's default squash commit message

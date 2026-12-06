@@ -30,14 +30,11 @@ resource keyVault 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
 }
 
 var suffix = take(uniqueString(subscription().id, resourceGroup().id), 12)
-var registryName = 'gh${suffix}'
-var registryLoginServer = '${registryName}.azurecr.io'
 var storageAccountName = 'ghdata${suffix}'
 var environmentName = 'grocery-helper-env'
 var containerAppName = 'grocery-helper'
 var fileShareName = 'grocery-data'
 var storageMountName = 'grocery-data'
-var acrPullRoleId = '7f951dda-4ed3-4680-a7ca-43fe172d538d'
 var deployContainerApp = !empty(containerImage)
 var llmEnabled = llmProvider != 'Disabled'
 var llmApiKeySecretName = llmProvider == 'Gemini' ? 'GeminiToken' : 'GroqToken'
@@ -87,29 +84,6 @@ var appSecretEnv = concat([
     secretRef: 'llm-api-key'
   }
 ] : [])
-
-resource registry 'Microsoft.ContainerRegistry/registries@2025-11-01' = {
-  name: registryName
-  location: location
-  sku: {
-    name: 'Basic'
-  }
-  properties: {
-    adminUserEnabled: false
-    anonymousPullEnabled: false
-    dataEndpointEnabled: false
-    encryption: {
-      status: 'disabled'
-    }
-    policies: {
-      azureADAuthenticationAsArmPolicy: {
-        status: 'enabled'
-      }
-    }
-    networkRuleBypassAllowedForTasks: false
-    roleAssignmentMode: 'LegacyRegistryPermissions'
-  }
-}
 
 resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = {
   name: storageAccountName
@@ -186,24 +160,9 @@ resource environmentStorage 'Microsoft.App/managedEnvironments/storages@2024-03-
   }
 }
 
-resource imageIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
-  name: 'grocery-helper-acr-pull'
-  location: location
-}
-
 resource keyVaultIdentity 'Microsoft.ManagedIdentity/userAssignedIdentities@2023-01-31' = {
   name: 'grocery-helper-keyvault'
   location: location
-}
-
-resource imagePullAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
-  name: guid(registry.id, imageIdentity.id, acrPullRoleId)
-  scope: registry
-  properties: {
-    roleDefinitionId: subscriptionResourceId('Microsoft.Authorization/roleDefinitions', acrPullRoleId)
-    principalId: imageIdentity.properties.principalId
-    principalType: 'ServicePrincipal'
-  }
 }
 
 module keyVaultSecretsAssignment 'key-vault-access.bicep' = {
@@ -221,7 +180,6 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
   identity: {
     type: 'UserAssigned'
     userAssignedIdentities: {
-      '${imageIdentity.id}': {}
       '${keyVaultIdentity.id}': {}
     }
   }
@@ -229,12 +187,6 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
     managedEnvironmentId: environment.id
     configuration: {
       activeRevisionsMode: 'Multiple'
-      registries: [
-        {
-          server: registryLoginServer
-          identity: imageIdentity.id
-        }
-      ]
       secrets: appSecrets
     }
     template: {
@@ -294,13 +246,10 @@ resource containerApp 'Microsoft.App/containerApps@2024-03-01' = if (deployConta
     }
   }
   dependsOn: [
-    imagePullAssignment
     keyVaultSecretsAssignment
   ]
 }
 
-output acrName string = registry.name
-output acrLoginServer string = registry.properties.loginServer
 output containerAppName string = containerAppName
 output environmentName string = environment.name
 output storageAccountName string = storageAccount.name

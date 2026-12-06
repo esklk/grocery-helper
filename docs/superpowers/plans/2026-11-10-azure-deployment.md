@@ -10,8 +10,9 @@ Deploy Grocery Helper to Azure and automatically publish each commit pushed to
 - **Azure Container Apps** running the existing Docker image as a background worker.
   The app uses Telegram long polling and does not expose an HTTP endpoint, so it
   should run without ingress rather than as a web app.
-- **Azure Container Registry (ACR)** stores versioned images. Tag each image with
-  the full Git commit SHA; do not deploy `latest`.
+- **GitHub Container Registry (GHCR)** stores public versioned images, avoiding
+  registry storage and transfer charges. Deploy explicit version tags, not
+  `latest`.
 - **Azure Files** mounted at `/data` persists the SQLite database across container
   revisions and restarts. Set `Database__Path=/data/grocery.db`.
 - Run exactly one replica (`minReplicas=1`, `maxReplicas=1`) to avoid competing
@@ -45,10 +46,10 @@ container deployment.
 ## Implementation steps
 
 1. **Add infrastructure as code.** Create a small Bicep deployment for the
-   resource group contents: ACR, Storage account and file share, Container Apps
-   environment, and Container App. Configure the app's managed identity for ACR
-   image pulls and mount the file share at `/data`. Keep application secrets out
-   of Bicep source and deployment outputs.
+   resource group contents: Storage account and file share, Container Apps
+   environment, and Container App. Configure anonymous pulls from the public
+   GHCR package and mount the file share at `/data`. Keep application secrets
+   out of Bicep source and deployment outputs.
 2. **Configure the worker.** Set no external ingress, one replica,
    multiple-revision mode, persistent volume mounting, database path, and the
    required Telegram secrets. Configure startup/log monitoring. The deployment
@@ -56,16 +57,17 @@ container deployment.
    two Telegram pollers never run against the same bot token.
 3. **Set up GitHub-to-Azure OIDC.** Create a federated identity credential scoped
    to this repository's `main` branch. Grant it only the permissions needed to
-   push images to ACR and update the Container App. Add the client, tenant,
-   subscription, resource group, registry, and app names as GitHub repository
-   variables; do not add a service-principal password.
+   update the Container App. GitHub Actions publishes images to GHCR using its
+   repository token. Add the client, tenant, subscription, resource group, and
+   app names as GitHub repository variables; do not add a service-principal
+   password.
 4. **Add `.github/workflows/deploy-azure.yml`.** Trigger on pushes to `main` and
    support `workflow_dispatch` for recovery. Grant `contents: read` and
-   `id-token: write`. Run tests, build the Docker image, authenticate to Azure
-   with OIDC, push a SHA-tagged image to ACR, deactivate the active revision,
-   update the Container App to that exact image, and wait for the new revision to
-   become healthy. If deployment fails, reactivate the previous revision. Do not
-   deploy pull requests or arbitrary branches.
+   `id-token: write`. Run tests, build and publish the Docker image to GHCR,
+   authenticate to Azure with OIDC, deactivate the active revision, update the
+   Container App to that exact image, and wait for the new revision to become
+   healthy. If deployment fails, reactivate the previous revision. Do not deploy
+   pull requests or arbitrary branches.
 5. **Update documentation.** Replace the App Service sample in `README.md` with
    the one-time Azure bootstrap/configuration steps, required GitHub variables,
    deployment behavior, secret setup, persistence, backup, and restore procedure.
